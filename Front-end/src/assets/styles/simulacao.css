@@ -135,9 +135,7 @@
 
 /* Opções de investigação */
 
-.investigacao-secao {
-  margin-top: 24px;
-}
+
 
 .investigacao-lista {
   display: grid;
@@ -336,129 +334,149 @@
     align-items: flex-start;
     flex-direction: column;
   }
-}/* Barra superior de navegação */
+}
+/* Navegação principal da simulação */
 
 .simulacao-navegacao {
-  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 260px) minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 20px;
 
   width: 100%;
+  box-sizing: border-box;
   padding: 16px 24px;
   margin-bottom: 24px;
 
-  background: #172554;
-  border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  background: linear-gradient(110deg, #111d40, #172554);
+  border: 1px solid rgb(96 165 250 / 15%);
+  border-radius: 0 0 14px 14px;
+
+  box-shadow: 0 5px 16px rgb(15 23 42 / 12%);
 }
 
-/* Identidade do sistema */
-
-.nav-identidade {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.nav-logo {
-  color: #ffffff;
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-}
-
-.nav-descricao {
-  color: #bfdbfe;
-  font-size: 12px;
-}
-
-/* Botões da navegação */
-
-.nav-acoes {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-/* Barra superior de navegação */
-
-.simulacao-navegacao {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  align-items: center;
-
-  width: 100%;
-  padding: 16px 24px;
-  margin-bottom: 24px;
-
-  background: #172554;
-  border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-}
-
-/* Botão esquerdo */
+/* Área do botão esquerdo */
 
 .nav-esquerda {
   display: flex;
   justify-content: flex-start;
 }
 
-/* Identidade centralizada */
+/* Identidade central */
 
 .nav-identidade {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+
+  min-width: 0;
+  text-align: center;
 }
 
 .nav-logo {
   color: #ffffff;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: 0.5px;
 }
 
 .nav-descricao {
   color: #bfdbfe;
-  font-size: 12px;
+  font-size: 11px;
 }
 
-/* Botão direito */
+/* Indicador de progresso do caso */
+
+.nav-progresso-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  width: 100%;
+  margin-top: 5px;
+
+  color: #bfdbfe;
+  font-size: 10px;
+}
+
+.nav-progresso-info strong {
+  color: #ffffff;
+}
+
+.nav-progresso-trilho {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+
+  border-radius: 20px;
+  background: #33466e;
+}
+
+.nav-progresso-preenchimento {
+  display: block;
+  height: 100%;
+
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2563eb, #38bdf8);
+
+  transition: width 0.3s ease;
+}
+
+/* Área dos botões de navegação */
 
 .nav-direita {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
+/* Estilo compartilhado dos botões */
+
 .botao-voltar-menu,
+.botao-caso-anterior,
 .botao-proximo-caso {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 
-  padding: 10px 16px;
-  border-radius: 8px;
+  padding: 11px 17px;
+  border-radius: 9px;
 
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
 
   cursor: pointer;
-  transition: background 0.2s;
+  white-space: nowrap;
+
+  transition: background 0.2s, transform 0.2s;
 }
 
-.botao-voltar-menu {
+/* Voltar ao menu e caso anterior */
+
+.botao-voltar-menu,
+.botao-caso-anterior {
   color: #ffffff;
   background: #263b68;
   border: 1px solid #405782;
 }
 
-.botao-voltar-menu:hover {
+.botao-voltar-menu:hover,
+.botao-caso-anterior:hover:not(:disabled) {
   background: #334b7d;
+  transform: translateY(-1px);
 }
+
+/* Próximo caso */
 
 .botao-proximo-caso {
   color: #ffffff;
@@ -468,25 +486,32 @@
 
 .botao-proximo-caso:hover:not(:disabled) {
   background: #1d4ed8;
+  transform: translateY(-1px);
 }
 
+/* Estado desabilitado */
+
+.botao-caso-anterior:disabled,
 .botao-proximo-caso:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
   cursor: not-allowed;
+  transform: none;
 }
 
-/* Responsividade */
+/* Responsividade da navegação */
 
 @media (max-width: 600px) {
   .simulacao-navegacao {
     grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    padding: 15px;
+    gap: 15px;
+    padding: 16px;
   }
 
   .nav-identidade {
     grid-column: 1 / -1;
     grid-row: 1;
+    width: min(100%, 260px);
+    justify-self: center;
   }
 
   .nav-esquerda {
@@ -495,14 +520,408 @@
   }
 
   .nav-direita {
-    grid-column: 2;
-    grid-row: 2;
+    grid-column: 1 / -1;
+    grid-row: 3;
+
+    justify-content: center;
+    width: 100%;
   }
 
-  .botao-voltar-menu,
-  .botao-proximo-caso {
+  .botao-voltar-menu {
     width: 100%;
-    padding: 10px;
-    font-size: 12px;
+    padding: 10px 7px;
+    font-size: 11px;
+  }
+
+  .botao-caso-anterior,
+  .botao-proximo-caso {
+    flex: 1 1 140px;
+    padding: 10px 7px;
+    font-size: 11px;
+  }
+}
+
+
+.botao-voltar-menu {
+    color: #ffffff;
+    background: #263b68;
+    border: 1px solid #405782;
+}
+
+.botao-voltar-menu:hover {
+    background: #334b7d;
+}
+
+.botao-proximo-caso {
+    color: #ffffff;
+    background: #2563eb;
+    border: 1px solid #2563eb;
+}
+
+.botao-proximo-caso:hover:not(:disabled) {
+    background: #1d4ed8;
+    transform: translateY(-1px);
+}
+
+.botao-proximo-caso:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Responsividade */
+
+@media (max-width: 600px) {
+
+    .simulacao-navegacao {
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+        padding: 16px;
+    }
+
+    .nav-identidade {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        width: min(100%, 260px);
+        justify-self: center;
+    }
+
+    .nav-esquerda {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .nav-direita {
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    .botao-voltar-menu,
+    .botao-proximo-caso {
+        width: 100%;
+        padding: 10px 7px;
+        font-size: 11px;
+    }
+}
+/* Área de solicitação de dicas */
+.investigacao-ajuda {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 20px 24px;
+  margin: 20px 0;
+  background: linear-gradient(135deg, #e8f1ff, #f5f9ff);
+  border: 1px solid #a8c8f5;
+  border-left: 5px solid #2563eb;
+  border-radius: 12px;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.08);
+}
+
+.investigacao-ajuda-texto strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #17458a;
+  font-size: 1.05rem;
+}
+
+.investigacao-ajuda-texto p {
+  margin: 0;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+/* Botão de solicitar dica */
+.botao-dica {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 20px;
+  min-height: 46px;
+
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #1d4ed8;
+  border-radius: 9px;
+
+  font-size: 0.95rem;
+  font-weight: 700;
+
+  cursor: pointer;
+  box-shadow: 0 3px 7px rgba(37, 99, 235, 0.22);
+  transition: all 0.2s ease;
+}
+
+.botao-dica:hover:not(:disabled) {
+  background: #1d4ed8;
+  box-shadow: 0 5px 12px rgba(37, 99, 235, 0.3);
+  transform: translateY(-2px);
+}
+
+.botao-dica:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.botao-dica:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.botao-dica:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.botao-dica span {
+  font-size: 1.1rem;
+}
+
+/* Lista de dicas */
+.dicas-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+
+/* Cartão individual da dica */
+.dica-card {
+  padding: 18px 22px;
+  background: linear-gradient(110deg, #fff7d6, #fffdf2);
+  border: 1px solid #f1cd69;
+  border-left: 6px solid #e6a817;
+  border-radius: 11px;
+  box-shadow: 0 3px 9px rgba(180, 130, 20, 0.12);
+  transition: box-shadow 0.2s ease;
+}
+
+.dica-card:hover {
+  box-shadow: 0 5px 13px rgba(180, 130, 20, 0.18);
+}
+
+.dica-cabecalho {
+  margin-bottom: 10px;
+}
+
+.dica-cabecalho strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  color: #80500b;
+  background: #ffedaa;
+  border: 1px solid #f3d477;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.dica-card p {
+  margin: 0;
+  color: #63430d;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+/* Ajustes para telas menores */
+@media (max-width: 600px) {
+  .investigacao-ajuda {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 17px;
+  }
+
+  .botao-dica {
+    width: 100%;
+  }
+
+  .dica-card {
+    padding: 16px;
+  }
+}
+
+/* Título da investigação */
+.investigacao-titulo {
+  margin-top: 45px;
+  margin-bottom: 22px;
+  margin-left: 16px;
+}
+/* Botão de caso anterior */
+.botao-caso-anterior {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 11px 17px;
+  border-radius: 9px;
+
+  color: #ffffff;
+  background: #263b68;
+  border: 1px solid #405782;
+
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+}
+
+
+/* Seção de diagnóstico */
+
+.diagnostico-secao {
+  margin-top: 35px;
+}
+
+.diagnostico-titulo {
+  margin-bottom: 20px;
+}
+
+.diagnostico-lista {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.diagnostico-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+
+  min-height: 125px;
+  padding: 18px;
+
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 12px;
+
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.diagnostico-card:hover {
+  border-color: #60a5fa;
+  transform: translateY(-2px);
+}
+
+.diagnostico-texto h3 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.botao-diagnostico {
+  width: 100%;
+  padding: 11px 15px;
+
+  color: #ffffff;
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.botao-diagnostico:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.botao-diagnostico:disabled {
+  background: #94a3b8;
+  border-color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+/* Feedback da resposta */
+
+.feedback-diagnostico {
+  margin-top: 22px;
+  padding: 22px;
+
+  border-radius: 12px;
+  border: 1px solid;
+  border-left-width: 6px;
+
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
+.feedback-diagnostico h3 {
+  margin: 0 0 14px;
+  font-size: 18px;
+}
+
+.feedback-diagnostico p {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.feedback-correto {
+  color: #14532d;
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.feedback-incorreto {
+  color: #854d0e;
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.feedback-pontuacao {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  margin-top: 15px;
+  padding-top: 13px;
+
+  border-top: 1px solid currentColor;
+  font-size: 14px;
+}
+
+.feedback-pontuacao strong {
+  font-size: 17px;
+}
+
+/* Responsividade do diagnóstico */
+
+@media (max-width: 768px) {
+  .diagnostico-lista {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .diagnostico-secao {
+    margin-top: 25px;
+  }
+
+  .diagnostico-card {
+    min-height: auto;
+  }
+
+  .feedback-diagnostico {
+    padding: 17px;
+  }
+
+  .feedback-pontuacao {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* Ajuste para telas menores */
+@media (max-width: 600px) {
+  .investigacao-titulo {
+    margin-top: 30px;
   }
 }

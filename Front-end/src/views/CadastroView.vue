@@ -14,20 +14,166 @@ const {
   limparErro
 } = useAuth()
 
+// Dados do usuário.
 const nome = ref('')
 const nome_usuario = ref('')
 const email = ref('')
 const senha = ref('')
 const confirmarSenha = ref('')
 
+// Estados do cadastro.
 const mensagemSucesso = ref('')
 const erroValidacao = ref('')
 const erroLoginAutomatico = ref('')
 const autenticandoAposCadastro = ref(false)
 const redirecionando = ref(false)
 
+// Confirmação dos documentos.
+const aceitouTermos = ref(false)
+const confirmouAvisoPrivacidade = ref(false)
+
+// Documento atualmente aberto no modal.
+const documentoAberto = ref(null)
+
+// Conteúdo preliminar dos documentos.
+const documentos = {
+  termos: {
+    titulo: 'Termos de Uso',
+    versao: 'rascunho-1',
+    secoes: [
+      {
+        titulo: '1. Sobre o TECHFIX AI',
+        paragrafos: [
+          'O TECHFIX AI é uma plataforma educacional voltada ao aprendizado de montagem e manutenção de computadores, utilizando estudos de caso, desafios e atividades interativas.'
+        ]
+      },
+      {
+        titulo: '2. Cadastro e utilização da conta',
+        paragrafos: [
+          'Para utilizar as funcionalidades que exigem identificação, o usuário deverá fornecer as informações solicitadas durante o cadastro.',
+          'O usuário deverá manter suas credenciais de acesso protegidas e utilizar sua conta de maneira adequada.'
+        ]
+      },
+      {
+        titulo: '3. Finalidade educacional',
+        paragrafos: [
+          'A plataforma disponibiliza atividades educacionais para estimular o aprendizado e o desenvolvimento de habilidades na área de informática.',
+          'As atividades envolvendo equipamentos físicos devem seguir orientações de segurança e contar com supervisão adequada quando necessário.'
+        ]
+      },
+      {
+        titulo: '4. Uso responsável',
+        paragrafos: [
+          'O usuário deverá utilizar a plataforma de maneira respeitosa, sem tentar comprometer seu funcionamento, acessar informações de terceiros ou utilizar indevidamente suas funcionalidades.'
+        ]
+      },
+      {
+        titulo: '5. Atualizações da plataforma',
+        paragrafos: [
+          'As funcionalidades e os conteúdos do TECHFIX AI poderão ser modificados durante o desenvolvimento do projeto. Os documentos também poderão ser atualizados conforme a evolução da plataforma.'
+        ]
+      },
+      {
+        titulo: '6. Situação do projeto',
+        paragrafos: [
+          'O TECHFIX AI encontra-se em desenvolvimento acadêmico. Este documento é uma versão preliminar, destinada à avaliação e aos testes do projeto, e poderá ser revisado antes de uma eventual disponibilização pública.'
+        ]
+      }
+    ]
+  },
+
+  privacidade: {
+    titulo: 'Aviso de Privacidade',
+    versao: 'rascunho-1',
+    secoes: [
+      {
+        titulo: '1. Apresentação',
+        paragrafos: [
+          'O TECHFIX AI é um projeto de plataforma educacional voltado ao aprendizado de montagem e manutenção de computadores.',
+          'Este aviso apresenta as informações sobre os dados utilizados pelo sistema, suas finalidades e as medidas de proteção consideradas durante o desenvolvimento.'
+        ]
+      },
+      {
+        titulo: '2. Quais informações são utilizadas?',
+        paragrafos: [
+          'Dados de cadastro: nome completo, nome de usuário, endereço de e-mail, senha armazenada em formato de hash e tipo de usuário.',
+          'Dados das atividades: cenários acessados, início e conclusão das tentativas, diagnósticos selecionados, pontuações obtidas, ações realizadas e dicas utilizadas.',
+          'Registros dos documentos: identificação do usuário, tipo e versão do documento confirmado e data e horário do registro.'
+        ]
+      },
+      {
+        titulo: '3. Para quais finalidades?',
+        paragrafos: [
+          'As informações são utilizadas para permitir a criação e identificação das contas, autenticar os usuários, registrar o desempenho nas atividades, acompanhar o progresso educacional e manter o histórico das ações e dicas utilizadas.',
+          'Os registros dos documentos permitem identificar quais versões foram apresentadas e confirmadas durante o cadastro.'
+        ]
+      },
+      {
+        titulo: '4. Armazenamento e segurança',
+        paragrafos: [
+          'Durante o desenvolvimento, as informações são armazenadas em um banco de dados MySQL.',
+          'As senhas são armazenadas por meio de hash, e o sistema utiliza mecanismos de autenticação e configurações de ambiente para proteger informações sensíveis.',
+          'Essas medidas fazem parte da estrutura atual do projeto e poderão ser ampliadas conforme sua evolução.'
+        ]
+      },
+      {
+        titulo: '5. Compartilhamento de informações',
+        paragrafos: [
+          'Na etapa atual, o TECHFIX AI está em desenvolvimento e testes locais, sem disponibilização pública para outros usuários.',
+          'Ainda não existe integração implementada com serviços externos de inteligência artificial para análise de perfis ou recomendações personalizadas.',
+          'Caso sejam adotados serviços externos ou ferramentas de terceiros, suas condições de utilização e o eventual compartilhamento de dados deverão ser avaliados antes da disponibilização pública.'
+        ]
+      },
+      {
+        titulo: '6. Período de armazenamento',
+        paragrafos: [
+          'Na fase atual, as informações utilizadas nos testes permanecem armazenadas no banco de dados local do projeto.',
+          'O prazo definitivo de retenção e os procedimentos de exclusão de contas e registros ainda serão definidos antes de uma eventual disponibilização pública.'
+        ]
+      },
+      {
+        titulo: '7. Direitos dos titulares',
+        paragrafos: [
+          'Os titulares possuem direitos relacionados aos seus dados pessoais, incluindo confirmação da existência de tratamento, acesso, correção e, nas hipóteses aplicáveis, eliminação, anonimização ou bloqueio de informações.',
+          'Os procedimentos para o exercício desses direitos e o canal de atendimento serão definidos antes da abertura da plataforma ao público.'
+        ]
+      },
+      {
+        titulo: '8. Proteção de crianças e adolescentes',
+        paragrafos: [
+          'O TECHFIX AI possui finalidade educacional e poderá futuramente ser utilizado por estudantes, incluindo crianças e adolescentes.',
+          'Uma eventual disponibilização pública deverá considerar as proteções específicas aplicáveis a esse público, observando seu melhor interesse e adotando medidas adequadas de transparência e segurança.'
+        ]
+      },
+      {
+        titulo: '9. Alterações neste aviso',
+        paragrafos: [
+          'Este Aviso de Privacidade poderá ser atualizado conforme novas funcionalidades sejam implementadas ou mudanças ocorram nas práticas de tratamento de dados da plataforma.',
+          'As atualizações deverão apresentar a identificação da versão correspondente.'
+        ]
+      },
+      {
+        titulo: '10. Contato',
+        paragrafos: [
+          'O canal oficial para dúvidas e solicitações relacionadas à privacidade será definido antes da disponibilização pública do TECHFIX AI.'
+        ]
+      }
+    ]
+  }
+}
+
 let timerRedirecionamento = null
 
+// Abrir o documento selecionado.
+function abrirDocumento(tipo) {
+  documentoAberto.value = tipo
+}
+
+// Fechar o documento.
+function fecharDocumento() {
+  documentoAberto.value = null
+}
+// Realizar o cadastro.
 async function enviarCadastro() {
   limparErro()
 
@@ -37,6 +183,19 @@ async function enviarCadastro() {
   autenticandoAposCadastro.value = false
   redirecionando.value = false
 
+
+ // Verificar a confirmação dos dois documentos.
+if (
+  !aceitouTermos.value ||
+  !confirmouAvisoPrivacidade.value
+) {
+  erroValidacao.value =
+    'Você precisa aceitar os Termos de Uso e confirmar a leitura do Aviso de Privacidade.'
+
+  return
+}
+
+  // Verificar se as senhas coincidem.
   if (senha.value !== confirmarSenha.value) {
     erroValidacao.value = 'As senhas não coincidem.'
     return
@@ -50,10 +209,13 @@ async function enviarCadastro() {
   try {
     // Primeiro: cadastrar o usuário.
     const resultado = await cadastrar({
-      nome: nome.value.trim(),
-      ...credenciais,
-      email: email.value.trim()
-    })
+  nome: nome.value.trim(),
+  ...credenciais,
+  email: email.value.trim(),
+
+  aceitou_termos: aceitouTermos.value,
+  confirmou_aviso_privacidade: confirmouAvisoPrivacidade.value
+})
 
     mensagemSucesso.value =
       resultado.mensagem || 'Cadastro realizado com sucesso!'
@@ -273,6 +435,72 @@ onUnmounted(() => {
               />
             </div>
 
+            <!-- Aceite dos termos -->
+           
+<!-- Confirmação dos documentos -->
+<div class="cadastro-termos">
+
+  <!-- Termos de Uso -->
+  <div class="cadastro-termos-item">
+
+    <input
+      id="aceitouTermos"
+      v-model="aceitouTermos"
+      type="checkbox"
+      required
+      @change="erroValidacao = ''"
+    />
+
+    <div class="cadastro-termos-texto">
+
+      <label for="aceitouTermos">
+        Li e aceito os Termos de Uso do TECHFIX AI.
+      </label>
+
+      <button
+        type="button"
+        class="cadastro-termos-link"
+        @click="abrirDocumento('termos')"
+      >
+        Consultar Termos de Uso
+      </button>
+
+    </div>
+
+  </div>
+
+  <!-- Aviso de Privacidade -->
+  <div class="cadastro-termos-item">
+
+    <input
+      id="confirmouAvisoPrivacidade"
+      v-model="confirmouAvisoPrivacidade"
+      type="checkbox"
+      required
+      @change="erroValidacao = ''"
+    />
+
+    <div class="cadastro-termos-texto">
+
+      <label for="confirmouAvisoPrivacidade">
+        Li e estou ciente do Aviso de Privacidade.
+      </label>
+
+      <button
+        type="button"
+        class="cadastro-termos-link"
+        @click="abrirDocumento('privacidade')"
+      >
+        Consultar Aviso de Privacidade
+      </button>
+
+    </div>
+
+  </div>
+
+</div>
+
+            <!-- Mensagens de erro -->
             <p
               v-if="erro || erroValidacao"
               class="login-erro"
@@ -281,6 +509,7 @@ onUnmounted(() => {
               {{ erro || erroValidacao }}
             </p>
 
+            <!-- Botão de cadastro -->
             <button
               type="submit"
               class="login-botao"
@@ -298,11 +527,102 @@ onUnmounted(() => {
 
           </form>
 
+          <!-- Janela de Termos de Uso e Privacidade -->
+          
+<!-- Janela de documentos -->
+<div
+  v-if="documentoAberto"
+  class="cadastro-modal-overlay"
+  @click.self="fecharDocumento"
+>
+
+  <section
+    class="cadastro-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="tituloDocumento"
+  >
+
+    <!-- Cabeçalho -->
+    <header class="cadastro-modal-cabecalho">
+
+      <div>
+
+        <span class="login-etiqueta-clara">
+          TECHFIX AI
+        </span>
+
+        <h2 id="tituloDocumento">
+          {{ documentos[documentoAberto].titulo }}
+        </h2>
+
+        <small>
+          Versão {{ documentos[documentoAberto].versao }}
+        </small>
+
+      </div>
+
+      <button
+        type="button"
+        class="cadastro-modal-fechar"
+        aria-label="Fechar documento"
+        @click="fecharDocumento"
+      >
+        ×
+      </button>
+
+    </header>
+
+    <!-- Conteúdo -->
+    <div class="cadastro-modal-conteudo">
+
+      <div class="cadastro-termos-aviso">
+        Documento preliminar elaborado para fins acadêmicos.
+        Seu conteúdo poderá ser revisado antes de uma futura
+        disponibilização pública.
+      </div>
+
+      <section
+        v-for="secao in documentos[documentoAberto].secoes"
+        :key="secao.titulo"
+      >
+
+        <h3>{{ secao.titulo }}</h3>
+
+        <p
+          v-for="(paragrafo, indice) in secao.paragrafos"
+          :key="indice"
+        >
+          {{ paragrafo }}
+        </p>
+
+      </section>
+
+    </div>
+
+    <!-- Rodapé -->
+    <footer class="cadastro-modal-rodape">
+
+      <button
+        type="button"
+        class="cadastro-modal-botao"
+        @click="fecharDocumento"
+      >
+        Entendi
+      </button>
+
+    </footer>
+
+  </section>
+
+</div>
+
           <div class="login-divisor">
             <span>TECHFIX AI</span>
           </div>
 
           <div class="login-navegacao">
+
             <RouterLink to="/" class="login-voltar">
               ← Página inicial
             </RouterLink>
@@ -310,6 +630,7 @@ onUnmounted(() => {
             <RouterLink to="/login" class="login-cadastro-link">
               Já possui uma conta? Entrar
             </RouterLink>
+
           </div>
 
           <p class="login-rodape">
@@ -319,52 +640,52 @@ onUnmounted(() => {
         </template>
 
         <!-- Tela exibida após o cadastro -->
-        
-<div
-  v-else
-  class="cadastro-sucesso"
-  role="status"
->
-  <div class="cadastro-sucesso-icone">
-    ✓
-  </div>
+        <div
+          v-else
+          class="cadastro-sucesso"
+          role="status"
+        >
 
-  <span class="login-etiqueta-clara">
-    CADASTRO CONCLUÍDO
-  </span>
+          <div class="cadastro-sucesso-icone">
+            ✓
+          </div>
 
-  <h3>Cadastro realizado com sucesso!</h3>
+          <span class="login-etiqueta-clara">
+            CADASTRO CONCLUÍDO
+          </span>
 
-  <p v-if="autenticandoAposCadastro">
-    Estamos autenticando sua conta...
-  </p>
+          <h3>Cadastro realizado com sucesso!</h3>
 
-  <p v-else-if="redirecionando">
-    Seu acesso foi confirmado! Você será direcionado
-    ao menu principal do TECHFIX AI.
-  </p>
+          <p v-if="autenticandoAposCadastro">
+            Estamos autenticando sua conta...
+          </p>
 
-  <template v-else-if="erroLoginAutomatico">
+          <p v-else-if="redirecionando">
+            Seu acesso foi confirmado! Você será direcionado
+            ao menu principal do TECHFIX AI.
+          </p>
 
-    <p>
-      Sua conta foi criada, mas o acesso automático
-      não pôde ser concluído.
-    </p>
+          <template v-else-if="erroLoginAutomatico">
 
-    <p class="login-erro">
-      {{ erroLoginAutomatico }}
-    </p>
+            <p>
+              Sua conta foi criada, mas o acesso automático
+              não pôde ser concluído.
+            </p>
 
-    <RouterLink
-      to="/login"
-      class="login-botao cadastro-link"
-    >
-      Acessar minha conta →
-    </RouterLink>
+            <p class="login-erro">
+              {{ erroLoginAutomatico }}
+            </p>
 
-  </template>
-</div>
+            <RouterLink
+              to="/login"
+              class="login-botao cadastro-link"
+            >
+              Acessar minha conta →
+            </RouterLink>
 
+          </template>
+
+        </div>
 
       </div>
 

@@ -11,7 +11,19 @@ const { login, carregando, erro, limparErro } = useAuth()
 const nome_usuario = ref('')
 const senha = ref('')
 const mostrarSenha = ref(false)
+// Aceite dos termos.
+const aceitouTermos = ref(false)
 
+// Controle da janela dos termos.
+const modalTermosAberto = ref(false)
+
+function abrirTermos() {
+  modalTermosAberto.value = true
+}
+
+function fecharTermos() {
+  modalTermosAberto.value = false
+}
 async function enviarLogin() {
   limparErro()
 

@@ -160,7 +160,11 @@
     z-index: 1;
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
     gap: 9px;
+
+    width: 100%;
 }
 
 .login-beneficios span {
@@ -576,4 +580,506 @@
 .login-cadastro-link:hover {
     color: #1d4ed8;
     text-decoration: underline;
+}
+/* Centralização da identidade visual */
+
+.login-marca {
+    width: 100%;
+    justify-content: center;
+}
+
+.login-marca-texto {
+    text-align: left;
+}
+/* Centralização da assinatura */
+
+.login-assinatura {
+    width: 100%;
+    text-align: center;
+}
+.login-beneficios span {
+    text-align: center;
+}
+/* Aceite dos termos */
+
+/* Documentos e confirmações do cadastro */
+
+.cadastro-termos {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    margin: 12px 0 22px;
+}
+
+/* Cada confirmação */
+
+.cadastro-termos-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+}
+
+/* Caixas de seleção */
+
+.cadastro-termos-item input {
+    width: 17px;
+    height: 17px;
+    margin: 2px 0 0;
+
+    flex: 0 0 17px;
+
+    accent-color: #2563eb;
+    cursor: pointer;
+}
+
+/* Texto de cada documento */
+
+.cadastro-termos-texto {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+
+.cadastro-termos-texto label {
+    color: #475569;
+    font-size: 12px;
+    line-height: 1.6;
+    cursor: pointer;
+}
+
+/* Links para consultar documentos */
+
+.cadastro-termos-link {
+    align-self: flex-start;
+
+    padding: 0;
+    border: none;
+    background: transparent;
+
+    color: #2563eb;
+    font-size: 12px;
+    font-weight: 700;
+
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+.cadastro-termos-link:hover {
+    color: #1d4ed8;
+    text-decoration: underline;
+}
+
+.cadastro-termos-link:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 4px;
+    border-radius: 2px;
+}
+
+/* Fundo dos documentos */
+
+.cadastro-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(4px);
+}
+
+/* Janela dos documentos */
+
+.cadastro-modal {
+    display: flex;
+    flex-direction: column;
+
+    width: 100%;
+    max-width: 650px;
+    max-height: 85vh;
+    min-height: 0;
+
+    overflow: hidden;
+
+    border-radius: 16px;
+    background: #ffffff;
+
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+
+    animation: loginEntrada 0.3s ease both;
+}
+
+/* Cabeçalho */
+
+.cadastro-modal-cabecalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+
+    padding: 23px 26px;
+
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.cadastro-modal-cabecalho > div {
+    min-width: 0;
+}
+
+.cadastro-modal-cabecalho .login-etiqueta-clara {
+    margin-bottom: 5px;
+    font-size: 10px;
+}
+
+.cadastro-modal-cabecalho h2 {
+    margin: 0;
+    color: #172554;
+    font-size: 21px;
+    line-height: 1.35;
+}
+
+.cadastro-modal-cabecalho small {
+    display: block;
+    margin-top: 7px;
+    color: #64748b;
+    font-size: 11px;
+}
+
+/* Botão de fechar */
+
+.cadastro-modal-fechar {
+    display: grid;
+    flex-shrink: 0;
+
+    width: 35px;
+    height: 35px;
+
+    place-items: center;
+
+    border: none;
+    border-radius: 8px;
+
+    background: #f1f5f9;
+    color: #475569;
+
+    font-size: 24px;
+    cursor: pointer;
+
+    transition: background 0.2s;
+}
+
+.cadastro-modal-fechar:hover {
+    background: #e2e8f0;
+}
+
+.cadastro-modal-fechar:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 3px;
+}
+
+/* Conteúdo dos documentos */
+
+.cadastro-modal-conteudo {
+    padding: 25px 26px;
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.cadastro-modal-conteudo section {
+    margin-bottom: 24px;
+}
+
+.cadastro-modal-conteudo section:last-child {
+    margin-bottom: 0;
+}
+
+.cadastro-modal-conteudo h3 {
+    margin: 0 0 12px;
+
+    color: #172554;
+    font-size: 16px;
+    line-height: 1.5;
+}
+
+.cadastro-modal-conteudo p {
+    margin: 0 0 12px;
+
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.cadastro-modal-conteudo p:last-child {
+    margin-bottom: 0;
+}
+
+/* Aviso de documento preliminar */
+
+.cadastro-termos-aviso {
+    margin-bottom: 24px;
+    padding: 12px;
+
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+
+    background: #eff6ff;
+    color: #1e40af;
+
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* Rodapé da janela */
+
+.cadastro-modal-rodape {
+    display: flex;
+    justify-content: flex-end;
+
+    padding: 17px 26px;
+
+    border-top: 1px solid #e2e8f0;
+}
+
+.cadastro-modal-botao {
+    min-width: 100px;
+    padding: 11px 22px;
+
+    border: none;
+    border-radius: 8px;
+
+    background: #2563eb;
+    color: #ffffff;
+
+    font-size: 13px;
+    font-weight: 700;
+
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.cadastro-modal-botao:hover {
+    background: #1d4ed8;
+}
+
+.cadastro-modal-botao:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 3px;
+}
+
+/* Responsividade dos documentos */
+
+@media (max-width: 480px) {
+
+    .cadastro-termos {
+        gap: 14px;
+    }
+
+    .cadastro-termos-texto label {
+        font-size: 11px;
+    }
+
+    .cadastro-modal-overlay {
+        padding: 12px;
+    }
+
+    .cadastro-modal {
+        max-height: 90vh;
+        border-radius: 12px;
+    }
+
+    .cadastro-modal-cabecalho {
+        padding: 18px;
+    }
+
+    .cadastro-modal-conteudo {
+        padding: 18px;
+    }
+
+    .cadastro-modal-cabecalho h2 {
+        font-size: 18px;
+    }
+
+    .cadastro-modal-conteudo h3 {
+        font-size: 15px;
+    }
+
+    .cadastro-modal-conteudo p {
+        font-size: 12px;
+    }
+
+    .cadastro-modal-rodape {
+        padding: 15px 18px;
+    }
+}
+
+/* Fundo da janela */
+
+.cadastro-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(4px);
+}
+
+/* Janela */
+
+.cadastro-modal {
+    display: flex;
+    flex-direction: column;
+
+    width: 100%;
+    max-width: 650px;
+    max-height: 85vh;
+
+    overflow: hidden;
+
+    background: #ffffff;
+    border-radius: 16px;
+
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+
+    animation: loginEntrada 0.3s ease both;
+}
+
+/* Cabeçalho */
+
+.cadastro-modal-cabecalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    padding: 23px 26px;
+
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.cadastro-modal-cabecalho .login-etiqueta-clara {
+    margin-bottom: 5px;
+    font-size: 10px;
+}
+
+.cadastro-modal-cabecalho h2 {
+    margin: 0;
+    color: #172554;
+    font-size: 21px;
+}
+
+.cadastro-modal-fechar {
+    width: 35px;
+    height: 35px;
+
+    border: none;
+    border-radius: 8px;
+
+    background: #f1f5f9;
+    color: #475569;
+
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.cadastro-modal-fechar:hover {
+    background: #e2e8f0;
+}
+
+/* Conteúdo */
+
+.cadastro-modal-conteudo {
+    padding: 25px 26px;
+    overflow-y: auto;
+}
+
+.cadastro-modal-conteudo section {
+    margin-bottom: 24px;
+}
+
+.cadastro-modal-conteudo h3 {
+    margin: 0 0 12px;
+    color: #172554;
+    font-size: 16px;
+}
+
+.cadastro-modal-conteudo p {
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.cadastro-termos-aviso {
+    margin-bottom: 24px;
+    padding: 12px;
+
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+
+    background: #eff6ff;
+    color: #1e40af;
+
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* Rodapé da janela */
+
+.cadastro-modal-rodape {
+    display: flex;
+    justify-content: flex-end;
+
+    padding: 17px 26px;
+
+    border-top: 1px solid #e2e8f0;
+}
+
+.cadastro-modal-botao {
+    padding: 11px 22px;
+
+    border: none;
+    border-radius: 8px;
+
+    background: #2563eb;
+    color: #ffffff;
+
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cadastro-modal-botao:hover {
+    background: #1d4ed8;
+}
+
+/* Responsividade */
+
+@media (max-width: 480px) {
+    .cadastro-modal-overlay {
+        padding: 12px;
+    }
+
+    .cadastro-modal-cabecalho,
+    .cadastro-modal-conteudo {
+        padding: 18px;
+    }
+
+    .cadastro-modal-cabecalho h2 {
+        font-size: 18px;
+    }
+
+    .cadastro-modal {
+        max-height: 90vh;
+    }
 }
