@@ -1,4 +1,19 @@
-
+/**
+ * Tela responsável pelo cadastro de novos usuários
+ * na aplicação TECHFIX AI.
+ *
+ * Principais responsabilidades:
+ * - Coletar os dados pessoais e credenciais do usuário.
+ * - Validar o preenchimento dos campos.
+ * - Verificar a confirmação dos Termos de Uso.
+ * - Verificar a confirmação do Aviso de Privacidade.
+ * - Realizar o cadastro por meio do composable useAuth.
+ * - Efetuar o login automaticamente após o cadastro.
+ * - Redirecionar o usuário para a página inicial.
+ * - Apresentar os documentos em janelas modais.
+ *
+ * @module CadastroView
+ */
 <script setup>
 import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -34,8 +49,20 @@ const confirmouAvisoPrivacidade = ref(false)
 
 // Documento atualmente aberto no modal.
 const documentoAberto = ref(null)
-
-// Conteúdo preliminar dos documentos.
+/**
+ * Armazena os conteúdos preliminares dos documentos
+ * apresentados durante o cadastro.
+ *
+ * Contém:
+ * - termos: conteúdo dos Termos de Uso.
+ * - privacidade: conteúdo do Aviso de Privacidade.
+ *
+ * Cada documento possui título, versão e seções
+ * compostas por títulos e parágrafos.
+ *
+ * Os conteúdos são utilizados na apresentação dos
+ * documentos ao usuário por meio de um modal.
+ */
 const documentos = {
   termos: {
     titulo: 'Termos de Uso',
@@ -164,16 +191,47 @@ const documentos = {
 
 let timerRedirecionamento = null
 
-// Abrir o documento selecionado.
+/**
+ * Abre o documento selecionado pelo usuário.
+ *
+ * Atualiza o estado documentoAberto com o tipo de documento
+ * solicitado, permitindo sua apresentação no modal.
+ *
+ * @param {'termos'|'privacidade'} tipo Identificador do documento.
+ */
 function abrirDocumento(tipo) {
   documentoAberto.value = tipo
 }
-
-// Fechar o documento.
+/**
+ * Fecha o modal de apresentação dos documentos.
+ *
+ * Limpa o estado documentoAberto para indicar que
+ * nenhum documento está atualmente selecionado.
+ */
 function fecharDocumento() {
   documentoAberto.value = null
 }
-// Realizar o cadastro.
+/**
+ * Executa o processo de cadastro de um novo usuário.
+ *
+ * Antes de enviar os dados, verifica se os documentos foram
+ * confirmados e se as senhas informadas coincidem.
+ *
+ * Após o cadastro bem-sucedido:
+ * - Apresenta a mensagem de sucesso.
+ * - Realiza o login automaticamente.
+ * - Redireciona o usuário para a página inicial.
+ *
+ * Caso o cadastro seja concluído, mas o login automático falhe,
+ * apresenta uma orientação para que o usuário entre manualmente.
+ *
+ * Controla os estados de validação, carregamento,
+ * autenticação e redirecionamento.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * do cadastro e das etapas seguintes.
+ */
 async function enviarCadastro() {
   limparErro()
 

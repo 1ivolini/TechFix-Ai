@@ -1,3 +1,32 @@
+/**
+ * Tela responsável pela execução dos estudos de caso
+ * e das simulações de manutenção de computadores.
+ *
+ * Este componente integra os dados dos cenários com as
+ * funcionalidades de investigação, dicas, diagnósticos
+ * e navegação entre as atividades.
+ *
+ * Principais responsabilidades:
+ * - Carregar os dados do estudo de caso.
+ * - Apresentar as informações do problema.
+ * - Disponibilizar ações de investigação.
+ * - Apresentar os resultados das investigações.
+ * - Solicitar e exibir dicas progressivas.
+ * - Apresentar alternativas de diagnóstico.
+ * - Enviar respostas para avaliação.
+ * - Exibir feedback e pontuação.
+ * - Recuperar o histórico de uma tentativa.
+ * - Controlar a navegação entre os estudos de caso.
+ * - Apresentar o progresso do aluno.
+ *
+ * Integrações:
+ * - Vue Router: controle de navegação.
+ * - cenarioService: consulta dos estudos de caso.
+ * - useTentativas: gerenciamento das tentativas,
+ *   investigações, dicas e diagnósticos.
+ *
+ * @module SimulacaoView
+ */
 <script setup>
 import {
   ref,
@@ -15,7 +44,15 @@ import { useTentativas } from '../composables/useTentativas.js'
 
 const route = useRoute()
 const router = useRouter()
-
+/**
+ * Identificadores obtidos dos parâmetros da rota.
+ *
+ * tentativaId: identifica a tentativa atual do usuário.
+ * cenarioId: identifica o estudo de caso em execução.
+ *
+ * Os valores são computados para acompanhar possíveis
+ * alterações nos parâmetros da navegação.
+ */
 const tentativaId = computed(() => route.params.tentativaId)
 const cenarioId = computed(() => route.params.cenarioId)
 
@@ -40,7 +77,14 @@ const {
   avaliarDiagnostico
 
 } = useTentativas()
-// Estados da navegação entre os casos.
+/**
+ * Estados e referências utilizados no gerenciamento
+ * da simulação e da navegação entre os estudos de caso.
+ *
+ * Incluem informações do cenário atual, alternativas
+ * de investigação, diagnósticos, carregamentos,
+ * mensagens de erro e progresso da atividade.
+ */
 const carregandoProximoCaso = ref(false)
 const mensagemNavegacao = ref('')
 // Verificar se existe um caso anterior no histórico.
@@ -55,26 +99,52 @@ const diagnosticos = ref([])
 // Lista de cenários disponíveis.
 const cenariosDisponiveis = ref([])
 
-// Identificar a posição do cenário atual.
+/**
+ * Identifica a posição do cenário atual na lista
+ * de estudos de caso disponíveis.
+ *
+ * @returns {number} Índice do cenário atual.
+ * Retorna -1 quando o cenário não é encontrado.
+ */
 const indiceCasoAtual = computed(() => {
   return cenariosDisponiveis.value.findIndex(
     item => Number(item.id) === Number(cenarioId.value)
   )
 })
 
-// Número do caso atual.
+/**
+ * Determina o número sequencial do cenário atual
+ * para apresentação ao usuário.
+ *
+ * @returns {number} Posição do cenário atual,
+ * considerando a numeração iniciada em 1.
+ */
 const numeroCasoAtual = computed(() => {
   return indiceCasoAtual.value >= 0
     ? indiceCasoAtual.value + 1
     : 1
 })
 
-// Quantidade de casos disponíveis.
+/**
+ * Obtém a quantidade de estudos de caso disponíveis.
+ *
+ * Utiliza a quantidade de cenários recuperada pela API.
+ * Caso a lista ainda esteja vazia, utiliza 4 como valor padrão.
+ *
+ * @returns {number} Quantidade de cenários disponíveis.
+ */
 const totalCenarios = computed(() => {
   return cenariosDisponiveis.value.length || 4
 })
-
-// Porcentagem da posição na sequência.
+/**
+ * Calcula o percentual de progresso do aluno
+ * em relação à sequência de estudos de caso.
+ *
+ * O cálculo considera a posição do cenário atual
+ * e a quantidade total de cenários disponíveis.
+ *
+ * @returns {number} Percentual de progresso arredondado.
+ */
 const progressoCaso = computed(() => {
   return Math.round(
     (numeroCasoAtual.value / totalCenarios.value) * 100
@@ -87,7 +157,20 @@ const erro = ref('')
 // Estados das ações.
 const resultadoAcao = ref(null)
 const erroAcao = ref('')
-// Identificar a imagem correspondente ao cenário.
+/**
+ * Identifica a imagem ilustrativa correspondente
+ * ao estudo de caso atual.
+ *
+ * Utiliza o título do cenário para identificar
+ * qual imagem deve ser apresentada na interface.
+ *
+ * Normaliza o texto para facilitar a comparação,
+ * removendo acentos e diferenças entre maiúsculas
+ * e minúsculas.
+ *
+ * @returns {string|null} Caminho da imagem correspondente
+ * ou null quando não houver correspondência.
+ */
 const imagemCenario = computed(() => {
   if (!cenario.value?.titulo) return null
 
@@ -128,7 +211,24 @@ const imagemCenario = computed(() => {
   return null
 })
 
-// Consultar os dados do cenário no Flask.
+/**
+ * Carrega os dados do estudo de caso atual.
+ *
+ * Consulta a API Flask para recuperar as informações
+ * do cenário, suas ações de investigação e alternativas
+ * de diagnóstico.
+ *
+ * Também consulta a lista de cenários disponíveis
+ * para atualizar o indicador de progresso.
+ *
+ * Durante o processamento, controla o estado de
+ * carregamento e apresenta mensagens de erro
+ * quando necessário.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * dos dados do cenário.
+ */
 async function carregarCenario() {
   carregando.value = true
   erro.value = ''
@@ -164,7 +264,23 @@ try {
   }
 }
 
-// Registrar uma ação realizada pelo aluno.
+/**
+ * Executa uma ação de investigação escolhida pelo aluno.
+ *
+ * Encaminha os identificadores da tentativa e da ação
+ * ao composable useTentativas, que realiza o registro
+ * por meio da API Flask.
+ *
+ * Após a execução, apresenta o resultado da investigação,
+ * sua relevância e a pontuação conquistada.
+ *
+ * @param {Object} acao Ação de investigação selecionada.
+ * @param {number} acao.id Identificador da ação.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * da investigação.
+ */
 async function investigarAcao(acao) {
   erroAcao.value = ''
   resultadoAcao.value = null
@@ -185,7 +301,19 @@ async function investigarAcao(acao) {
   }
 }
 
-// Solicitar a próxima dica do cenário.
+/**
+ * Solicita a próxima dica disponível para o cenário atual.
+ *
+ * Verifica se existe outra operação em andamento antes
+ * de solicitar a dica ao composable useTentativas.
+ *
+ * Após a solicitação, a dica recebida é disponibilizada
+ * para apresentação na interface.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * da solicitação.
+ */
 async function solicitarProximaDica() {
   if (carregandoDica.value || registrandoAcao.value) return
 
@@ -198,8 +326,29 @@ async function solicitarProximaDica() {
     console.error('Erro ao solicitar dica:', error)
   }
 }
-// Avaliar o diagnóstico escolhido pelo aluno.
-// Avaliar o diagnóstico escolhido pelo aluno.
+/**
+ * Envia a alternativa de diagnóstico escolhida pelo aluno
+ * para avaliação.
+ *
+ * Impede o envio de respostas quando:
+ * - Outra avaliação está em andamento.
+ * - A tentativa já foi concluída.
+ * - A alternativa já foi respondida anteriormente.
+ *
+ * Após a avaliação, apresenta uma mensagem de conclusão
+ * quando o diagnóstico está correto.
+ *
+ * Se o diagnóstico estiver incorreto, mantém a tentativa
+ * aberta para que o aluno continue investigando e escolha
+ * outra alternativa.
+ *
+ * @param {Object} diagnostico Diagnóstico selecionado.
+ * @param {number} diagnostico.id Identificador do diagnóstico.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * da avaliação.
+ */
 async function responderDiagnostico(diagnostico) {
   if (
     avaliandoDiagnostico.value ||
@@ -231,9 +380,14 @@ async function responderDiagnostico(diagnostico) {
     console.error('Erro ao avaliar diagnóstico:', error)
   }
 }
-// Carregar os dados quando a tela for aberta.
-// Atualizar a tela quando o cenário ou a tentativa mudar.
-// Verificar se a rota anterior corresponde a outro estudo de caso.
+/**
+ * Verifica se a navegação anterior corresponde a outro
+ * estudo de caso da aplicação.
+ *
+ * Utiliza o histórico de navegação do Vue Router para
+ * identificar se o botão de retorno ao caso anterior
+ * poderá ser disponibilizado.
+ */
 function atualizarDisponibilidadeCasoAnterior() {
   const rotaAnterior = router.options.history.state.back
 
@@ -243,7 +397,19 @@ function atualizarDisponibilidadeCasoAnterior() {
   )
 }
 
-// Recuperar os dados da tentativa atual.
+/**
+ * Recupera os dados da tentativa atual.
+ *
+ * Utiliza o composable useTentativas para consultar
+ * a API e restaurar o histórico das atividades realizadas.
+ *
+ * Permite que o aluno retorne a uma tentativa existente
+ * sem perder as informações anteriormente registradas.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após a restauração
+ * dos dados da tentativa.
+ */
 async function restaurarTentativaAtual() {
   try {
     await restaurarTentativa(tentativaId.value)
@@ -256,7 +422,15 @@ async function restaurarTentativaAtual() {
   }
 }
 
-// Voltar para o estudo de caso anterior.
+/**
+ * Retorna ao estudo de caso visitado anteriormente.
+ *
+ * Verifica se existe uma rota anterior válida e se não
+ * há operações em andamento que impeçam a navegação.
+ *
+ * Quando as condições são atendidas, utiliza o Vue Router
+ * para retornar à página anterior.
+ */
 function irParaCasoAnterior() {
   if (
     !temCasoAnterior.value ||
@@ -269,6 +443,20 @@ function irParaCasoAnterior() {
 
   router.back()
 }
+/**
+ * Observa alterações nos identificadores da tentativa
+ * e do cenário presentes na rota.
+ *
+ * Quando ocorre uma mudança:
+ * - Limpa os resultados e mensagens anteriores.
+ * - Limpa as alternativas do cenário anterior.
+ * - Atualiza a disponibilidade do caso anterior.
+ * - Carrega os dados do novo cenário.
+ * - Recupera a tentativa correspondente.
+ *
+ * A opção immediate permite executar o observador
+ * assim que o componente é inicializado.
+ */
 watch(
   () => [
     route.params.tentativaId,
@@ -298,7 +486,24 @@ watch(
   },
   { immediate: true }
 )
-// Abrir o próximo estudo de caso.
+/**
+ * Abre o próximo estudo de caso disponível.
+ *
+ * Verifica se a tentativa atual foi concluída corretamente
+ * antes de permitir o avanço.
+ *
+ * Consulta a lista de cenários, identifica o próximo
+ * estudo de caso, cria uma nova tentativa e utiliza
+ * o Vue Router para abrir a atividade seguinte.
+ *
+ * Caso não exista outro cenário disponível, apresenta
+ * uma mensagem informando que o aluno chegou ao último
+ * estudo de caso.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após a criação
+ * da nova tentativa e a navegação.
+ */
 
 async function irParaProximoCaso() {
   if (carregandoProximoCaso.value) return
@@ -379,7 +584,11 @@ async function irParaProximoCaso() {
 
     <div class="simulacao-conteudo">
       <!-- Navegação entre os estudos de caso -->
-<!-- Navegação principal -->
+<!--
+  Navegação principal:
+  apresenta o menu, a identificação do sistema,
+  o progresso e os controles entre os estudos de caso.
+-->
 <nav class="simulacao-navegacao">
 
   <div class="nav-esquerda">
@@ -496,7 +705,11 @@ async function irParaProximoCaso() {
       <!-- Conteúdo do cenário -->
       <template v-else-if="cenario">
 
-        <!-- Apresentação do estudo de caso -->
+        <!--
+  Apresentação do estudo de caso:
+  exibe o título, a descrição, a categoria,
+  a dificuldade e a imagem ilustrativa do problema.
+-->
         <section class="caso-apresentacao">
 
           <div class="caso-texto">
@@ -556,7 +769,11 @@ async function irParaProximoCaso() {
 
         </section>
 
-        <!-- Investigação -->
+      <!--
+  Seção de investigação:
+  disponibiliza as ações que o aluno pode executar
+  e apresenta os resultados obtidos.
+-->
         <section class="simulacao-secao investigacao-secao">
 
           <div class="secao-titulo investigacao-titulo">
@@ -567,7 +784,11 @@ async function irParaProximoCaso() {
             </p>
           </div>
 
-<!-- Ajuda durante a investigação -->
+<!--
+  Seção de dicas progressivas:
+  apresenta as orientações solicitadas pelo aluno
+  durante a investigação do problema.
+-->
 <div class="investigacao-ajuda">
 
   <div class="investigacao-ajuda-texto">
@@ -731,7 +952,11 @@ async function irParaProximoCaso() {
 
         </section>
 
-<!-- Seleção do diagnóstico -->
+<!--
+  Seção de diagnóstico:
+  apresenta as alternativas disponíveis e permite
+  o envio das respostas para avaliação.
+-->
 <section
   v-if="diagnosticos.length"
   class="simulacao-secao diagnostico-secao"
@@ -788,7 +1013,11 @@ async function irParaProximoCaso() {
   {{ erroDiagnostico }}
 </div>
 
-<!-- Feedback da resposta -->
+<!--
+  Seção de feedback:
+  apresenta a avaliação do diagnóstico, sua explicação,
+  as penalidades aplicadas e a pontuação atualizada.
+-->
 <div
   v-if="resultadoDiagnostico"
   class="feedback-diagnostico"
@@ -841,7 +1070,11 @@ async function irParaProximoCaso() {
   </p>
 </div>
 
-        <!-- Histórico da investigação -->
+      <!--
+  Histórico da investigação:
+  apresenta as ações que já foram realizadas
+  pelo aluno durante a tentativa atual.
+-->
         <section
           v-if="acoesRegistradas.length"
           class="simulacao-secao historico-secao"

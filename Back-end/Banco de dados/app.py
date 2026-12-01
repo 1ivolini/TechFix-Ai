@@ -1,69 +1,190 @@
+"""
+Módulo principal da API do TECHFIX AI.
 
+Este módulo implementa as rotas e regras de negócio
+responsáveis pela comunicação entre o frontend Vue.js
+e o banco de dados MySQL.
+
+Principais responsabilidades:
+    - Configurar a aplicação Flask.
+    - Configurar o acesso à API por meio do CORS.
+    - Gerenciar a autenticação utilizando JWT.
+    - Cadastrar e autenticar usuários.
+    - Consultar os estudos de caso.
+    - Gerenciar as tentativas dos usuários.
+    - Registrar investigações e dicas.
+    - Avaliar os diagnósticos e calcular a pontuação.
+    - Recuperar o histórico das tentativas.
+"""
 import os
-import secrets
-
+from pathlib import Path
 from datetime import timedelta
 
+from dotenv import load_dotenv
 from flask import Flask, jsonify, request
-from mysql.connector import Error
-from database import get_connection
+from mysql.connector import Error, IntegrityError
 from flask_cors import CORS
-from flask_jwt_extended import create_access_token
-
-from werkzeug.security import (
-    generate_password_hash,
-    check_password_hash
-)
-
+from werkzeug.security import generate_password_hash, check_password_hash
 from flask_jwt_extended import (
     JWTManager,
     create_access_token,
     jwt_required,
-    get_jwt_identity
+    get_jwt_identity,
 )
-def gerar_headers(usuario_id=1):
-    with app_module.app.app_context():
-        token = create_access_token(
-            identity=str(usuario_id)
-        )
 
-    return {
-        "Authorization": f"Bearer {token}"
-    }
+from database import get_connection
+
+
+# -----------------------------------------------------------------------------
+# Configurações da aplicação
+# -----------------------------------------------------------------------------
+
+# Carregar as configurações do arquivo .env localizado ao lado deste arquivo.
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+load_dotenv(ENV_FILE)
+
 app = Flask(__name__)
+
+# Configurar as origens permitidas para acessar a API.
+origens_configuradas = os.getenv(
+    "FRONTEND_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+)
+
+origens_frontend = [
+    origem.strip()
+    for origem in origens_configuradas.split(",")
+    if origem.strip()
+]
 
 CORS(
     app,
     resources={
-        r"/*": {
-            "origins": ["http://localhost:5173"]
+        r".*": {
+            "origins": origens_frontend,
         }
-    }
-)
-# Configurações de autenticação JWT
-app.config["JWT_SECRET_KEY"] = (
-    os.environ.get("JWT_SECRET_KEY") or secrets.token_hex(32)
+    },
 )
 
+# Configurar a autenticação JWT com uma chave persistente.
+jwt_secret_key = os.getenv("JWT_SECRET_KEY")
+
+if not jwt_secret_key:
+    raise RuntimeError(
+        "A variável JWT_SECRET_KEY não foi configurada no arquivo .env."
+    )
+
+app.config["JWT_SECRET_KEY"] = jwt_secret_key
 app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=2)
 
 jwt = JWTManager(app)
 
+# Versões dos documentos utilizados no cadastro.
+# Valores provisórios para testes durante o desenvolvimento.
+VERSAO_TERMOS = os.getenv("TERMOS_VERSAO", "rascunho-1")
+VERSAO_AVISO_PRIVACIDADE = os.getenv(
+    "AVISO_PRIVACIDADE_VERSAO",
+    "rascunho-1",
+)
+
+def gerar_headers(usuario_id=1):
+    """
+    Gera um cabeçalho HTTP contendo um token JWT.
+
+    Esta função auxilia na realização de requisições
+    autenticadas durante os testes locais da API.
+
+    Args:
+        usuario_id (int): Identificador do usuário utilizado
+            para gerar o token. O valor padrão é 1.
+
+    Returns:
+        dict: Dicionário contendo o cabeçalho Authorization
+            com o token no formato Bearer.
+    """
+
+    with app.app_context():
+        token = create_access_token(identity=str(usuario_id))
+
+    return {"Authorization": f"Bearer {token}"}
+
+# -----------------------------------------------------------------------------
+# Rota inicial
+# -----------------------------------------------------------------------------
+
+
 @app.route("/", methods=["GET"])
 def inicio():
-    return jsonify({
-        "mensagem": "API do TECHFIX AI funcionando!"
-    })
+    """
+    Disponibiliza uma rota inicial para verificar
+    se a API do TECHFIX AI está em funcionamento.
 
+    Método HTTP:
+        GET
+
+    Endpoint:
+        /
+
+    Returns:
+        Response: Mensagem em formato JSON informando
+            que a API está funcionando.
+
+    Status:
+        200: Requisição realizada com sucesso.
+    """
+
+    return jsonify({
+        "mensagem": "API do TECHFIX AI funcionando!",
+    }), 200
+
+
+# -----------------------------------------------------------------------------
+# Cadastro de usuários
+# -----------------------------------------------------------------------------
 
 @app.route("/usuarios", methods=["POST"])
 def cadastrar_usuario():
-    dados = request.get_json(silent=True)
+    """
+    Realiza o cadastro de um novo usuário no TECHFIX AI.
 
-    # Verificar se os dados foram enviados em JSON
+    Recebe os dados do usuário por meio de uma requisição
+    HTTP POST em formato JSON.
+
+    Dados esperados:
+        nome (str): Nome completo do usuário.
+        nome_usuario (str): Nome de usuário para identificação.
+        email (str): Endereço de e-mail do usuário.
+        senha (str): Senha utilizada para autenticação.
+        aceitou_termos (bool): Confirmação de aceite dos Termos de Uso.
+        confirmou_aviso_privacidade (bool): Confirmação de leitura
+            do Aviso de Privacidade.
+
+    Processamento:
+        - Valida os campos obrigatórios.
+        - Verifica o aceite dos documentos.
+        - Remove espaços desnecessários e normaliza o e-mail.
+        - Verifica os limites de caracteres.
+        - Verifica se o nome de usuário já está cadastrado.
+        - Gera o hash da senha.
+        - Registra o usuário com o perfil inicial de aluno.
+        - Registra os aceites dos documentos.
+        - Confirma a transação no banco de dados.
+
+    Returns:
+        Response: Resposta JSON com os dados do usuário cadastrado
+            ou uma mensagem de erro.
+
+    Códigos HTTP:
+        201: Usuário cadastrado com sucesso.
+        400: Dados inválidos ou campos obrigatórios ausentes.
+        409: Nome de usuário já cadastrado.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
+
+    dados = request.get_json(silent=True)
     if not isinstance(dados, dict):
         return jsonify({
-            "erro": "Envie os dados em formato JSON."
+            "erro": "Envie os dados em formato JSON.",
         }), 400
 
     nome = dados.get("nome")
@@ -71,52 +192,66 @@ def cadastrar_usuario():
     email = dados.get("email")
     senha = dados.get("senha")
 
-    # Verificar se todos os campos são textos
     if not all(
         isinstance(valor, str)
         for valor in [nome, nome_usuario, email, senha]
     ):
         return jsonify({
-            "erro": "Todos os campos são obrigatórios."
+            "erro": "Todos os campos são obrigatórios.",
         }), 400
 
-    # Remover espaços desnecessários
+    # Verificar os registros de aceite.
+    aceitou_termos = dados.get("aceitou_termos")
+    confirmou_aviso_privacidade = dados.get(
+        "confirmou_aviso_privacidade"
+    )
+
+    if (
+        aceitou_termos is not True
+        or confirmou_aviso_privacidade is not True
+    ):
+        return jsonify({
+            "erro": (
+                "É necessário aceitar os Termos de Uso e confirmar a leitura "
+                "do Aviso de Privacidade."
+            ),
+        }), 400
+
+    # Remover espaços desnecessários.
     nome = nome.strip()
     nome_usuario = nome_usuario.strip()
     email = email.strip().lower()
 
-    # Validar campos vazios
     if not nome or not nome_usuario or not email or not senha:
         return jsonify({
-            "erro": "Preencha todos os campos."
+            "erro": "Preencha todos os campos.",
         }), 400
 
-    # Validar tamanhos dos campos
     if len(nome) > 100 or len(nome_usuario) > 50 or len(email) > 150:
         return jsonify({
-            "erro": "Um ou mais campos ultrapassam o tamanho permitido."
+            "erro": "Um ou mais campos ultrapassam o tamanho permitido.",
         }), 400
 
     if len(nome_usuario) < 3:
         return jsonify({
-            "erro": "O nome de usuário deve possuir pelo menos 3 caracteres."
+            "erro": "O nome de usuário deve possuir pelo menos 3 caracteres.",
         }), 400
 
     if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
         return jsonify({
-            "erro": "Informe um endereço de e-mail válido."
+            "erro": "Informe um endereço de e-mail válido.",
         }), 400
 
     if len(senha) < 8:
         return jsonify({
-            "erro": "A senha deve possuir pelo menos 8 caracteres."
+            "erro": "A senha deve possuir pelo menos 8 caracteres.",
         }), 400
 
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco de dados."
+            "erro": "Não foi possível conectar ao banco de dados.",
         }), 500
 
     cursor = None
@@ -124,24 +259,22 @@ def cadastrar_usuario():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o nome de usuário já existe
+        # Verificar se o nome de usuário já existe.
         cursor.execute(
             "SELECT id FROM usuario WHERE nome_usuario = %s",
-            (nome_usuario,)
+            (nome_usuario,),
         )
 
-        usuario_existente = cursor.fetchone()
-
-        if usuario_existente is not None:
+        if cursor.fetchone() is not None:
             return jsonify({
-                "erro": "Este nome de usuário já está cadastrado."
+                "erro": "Este nome de usuário já está cadastrado.",
             }), 409
 
-        # Gerar o hash da senha
         senha_hash = generate_password_hash(senha)
 
-        # Cadastrar o usuário como aluno
-        cursor.execute("""
+        # Cadastrar o usuário como aluno.
+        cursor.execute(
+            """
             INSERT INTO usuario (
                 nome,
                 nome_usuario,
@@ -149,15 +282,43 @@ def cadastrar_usuario():
                 senha_hash
             )
             VALUES (%s, %s, %s, %s)
-        """, (
-            nome,
-            nome_usuario,
-            email,
-            senha_hash
-        ))
+            """,
+            (nome, nome_usuario, email, senha_hash),
+        )
 
         usuario_id = cursor.lastrowid
 
+        # Registrar a aceitação dos Termos de Uso.
+        cursor.execute(
+            """
+            INSERT INTO registro_aceite_documento (
+                usuario_id,
+                tipo_documento,
+                versao_documento
+            )
+            VALUES (%s, %s, %s)
+            """,
+            (usuario_id, "termos_uso", VERSAO_TERMOS),
+        )
+
+        # Registrar a confirmação de leitura do Aviso de Privacidade.
+        cursor.execute(
+            """
+            INSERT INTO registro_aceite_documento (
+                usuario_id,
+                tipo_documento,
+                versao_documento
+            )
+            VALUES (%s, %s, %s)
+            """,
+            (
+                usuario_id,
+                "aviso_privacidade",
+                VERSAO_AVISO_PRIVACIDADE,
+            ),
+        )
+
+        # Confirmar tudo somente após os três INSERTs.
         connection.commit()
 
         return jsonify({
@@ -167,23 +328,22 @@ def cadastrar_usuario():
                 "nome": nome,
                 "nome_usuario": nome_usuario,
                 "email": email,
-                "tipo": "aluno"
-            }
+                "tipo": "aluno",
+            },
         }), 201
 
     except Error as erro:
         connection.rollback()
 
-        # Tratar possíveis duplicidades no banco
         if erro.errno == 1062:
             return jsonify({
-                "erro": "Este nome de usuário já está cadastrado."
+                "erro": "Este nome de usuário já está cadastrado.",
             }), 409
 
         app.logger.exception("Erro ao cadastrar usuário")
 
         return jsonify({
-            "erro": "Não foi possível cadastrar o usuário."
+            "erro": "Não foi possível cadastrar o usuário.",
         }), 500
 
     finally:
@@ -192,13 +352,49 @@ def cadastrar_usuario():
 
         connection.close()
 
+
+# -----------------------------------------------------------------------------
+# Login
+# -----------------------------------------------------------------------------
+
 @app.route("/login", methods=["POST"])
+
 def login():
+    """
+    Realiza a autenticação de um usuário no TECHFIX AI.
+
+    Recebe o nome de usuário e a senha por meio de uma
+    requisição HTTP POST em formato JSON.
+
+    Dados esperados:
+        nome_usuario (str): Nome de usuário cadastrado.
+        senha (str): Senha utilizada durante o cadastro.
+
+    Processamento:
+        - Valida o formato dos dados recebidos.
+        - Verifica se os campos obrigatórios foram preenchidos.
+        - Consulta o usuário no banco de dados.
+        - Verifica a senha informada utilizando o hash armazenado.
+        - Gera um token JWT após a autenticação.
+        - Inclui o identificador e o tipo de usuário no token.
+        - Retorna os dados básicos do usuário autenticado.
+        - Encerra o cursor e a conexão com o banco de dados.
+
+    Returns:
+        Response: Resposta JSON contendo o token de autenticação
+            e os dados do usuário ou uma mensagem de erro.
+
+    Códigos HTTP:
+        200: Login realizado com sucesso.
+        400: Dados inválidos ou campos obrigatórios ausentes.
+        401: Nome de usuário ou senha incorretos.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
         return jsonify({
-            "erro": "Envie os dados em formato JSON."
+            "erro": "Envie os dados em formato JSON.",
         }), 400
 
     nome_usuario = dados.get("nome_usuario")
@@ -206,21 +402,21 @@ def login():
 
     if not isinstance(nome_usuario, str) or not isinstance(senha, str):
         return jsonify({
-            "erro": "Informe o nome de usuário e a senha."
+            "erro": "Informe o nome de usuário e a senha.",
         }), 400
 
     nome_usuario = nome_usuario.strip()
 
     if not nome_usuario or not senha:
         return jsonify({
-            "erro": "Preencha todos os campos."
+            "erro": "Preencha todos os campos.",
         }), 400
 
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco de dados."
+            "erro": "Não foi possível conectar ao banco de dados.",
         }), 500
 
     cursor = None
@@ -228,30 +424,30 @@ def login():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Buscar o usuário pelo nome de usuário
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT id, nome, nome_usuario, email, senha_hash, Tipo
             FROM usuario
             WHERE nome_usuario = %s
-        """, (nome_usuario,))
+            """,
+            (nome_usuario,),
+        )
 
         usuario = cursor.fetchone()
 
-        # Verificar se o usuário existe e se a senha corresponde
         if (
             usuario is None
             or not check_password_hash(usuario["senha_hash"], senha)
         ):
             return jsonify({
-                "erro": "Nome de usuário ou senha incorretos."
+                "erro": "Nome de usuário ou senha incorretos.",
             }), 401
 
-        # Gerar token de autenticação
         token = create_access_token(
             identity=str(usuario["id"]),
             additional_claims={
-                "tipo": usuario["Tipo"]
-            }
+                "tipo": usuario["Tipo"],
+            },
         )
 
         return jsonify({
@@ -262,15 +458,15 @@ def login():
                 "nome": usuario["nome"],
                 "nome_usuario": usuario["nome_usuario"],
                 "email": usuario["email"],
-                "tipo": usuario["Tipo"]
-            }
+                "tipo": usuario["Tipo"],
+            },
         }), 200
 
     except Error:
         app.logger.exception("Erro ao realizar login")
 
         return jsonify({
-            "erro": "Não foi possível realizar o login."
+            "erro": "Não foi possível realizar o login.",
         }), 500
 
     finally:
@@ -280,13 +476,44 @@ def login():
         connection.close()
 
 
+# -----------------------------------------------------------------------------
+# Consulta de cenários
+# -----------------------------------------------------------------------------
+
 @app.route("/cenarios", methods=["GET"])
 def listar_cenarios():
+    """
+    Lista os estudos de caso ativos disponíveis no TECHFIX AI.
+
+    Realiza uma consulta ao banco de dados para recuperar
+    os cenários que estão habilitados para utilização.
+
+    Método HTTP:
+        GET
+
+    Endpoint:
+        /cenarios
+
+    Processamento:
+        - Estabelece uma conexão com o banco de dados.
+        - Consulta os cenários cujo campo ativo está habilitado.
+        - Organiza os resultados pelo identificador do cenário.
+        - Retorna os dados encontrados em formato JSON.
+        - Encerra o cursor e a conexão com o banco de dados.
+
+    Returns:
+        Response: Lista de cenários contendo identificador,
+            título, descrição, categoria, dificuldade e situação.
+
+    Códigos HTTP:
+        200: Consulta realizada com sucesso.
+        500: Erro de conexão ou consulta ao banco de dados.
+    """
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco de dados."
+            "erro": "Não foi possível conectar ao banco de dados.",
         }), 500
 
     cursor = None
@@ -294,7 +521,8 @@ def listar_cenarios():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        sql = """
+        cursor.execute(
+            """
             SELECT
                 id,
                 titulo,
@@ -305,18 +533,17 @@ def listar_cenarios():
             FROM cenario
             WHERE ativo = TRUE
             ORDER BY id
-        """
+            """
+        )
 
-        cursor.execute(sql)
         cenarios = cursor.fetchall()
-
         return jsonify(cenarios), 200
 
-    except Exception as erro:
+    except Exception:
         app.logger.exception("Erro ao consultar cenários")
 
         return jsonify({
-            "erro": "Não foi possível consultar os cenários."
+            "erro": "Não foi possível consultar os cenários.",
         }), 500
 
     finally:
@@ -325,13 +552,55 @@ def listar_cenarios():
 
         connection.close()
 
+
 @app.route("/cenarios/<int:cenario_id>", methods=["GET"])
 def consultar_cenario(cenario_id):
+    """
+    Consulta os detalhes de um estudo de caso específico.
+
+    Recupera as informações do cenário, as opções de investigação,
+    os níveis de dicas disponíveis e as alternativas de diagnóstico.
+
+    Parâmetros da rota:
+        cenario_id (int): Identificador do estudo de caso.
+
+    Método HTTP:
+        GET
+
+    Endpoint:
+        /cenarios/<cenario_id>
+
+    Processamento:
+        - Estabelece uma conexão com o banco de dados.
+        - Verifica se o cenário existe e está ativo.
+        - Consulta os dados básicos do cenário.
+        - Recupera as opções de investigação disponíveis.
+        - Consulta os níveis das dicas cadastradas.
+        - Recupera as alternativas de diagnóstico.
+        - Retorna as informações em formato JSON.
+        - Encerra o cursor e a conexão com o banco de dados.
+
+    Observação:
+        Os resultados das investigações, os textos das dicas,
+        a indicação do diagnóstico correto e suas explicações
+        não são disponibilizados nesta consulta.
+        Essas informações são liberadas pelas rotas responsáveis
+        pelas respectivas operações.
+
+    Returns:
+        Response: Objeto JSON contendo o cenário, as ações,
+            as dicas disponíveis e os diagnósticos.
+
+    Códigos HTTP:
+        200: Consulta realizada com sucesso.
+        404: Cenário não encontrado ou inativo.
+        500: Erro de conexão ou consulta ao banco de dados.
+    """
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco de dados."
+            "erro": "Não foi possível conectar ao banco de dados.",
         }), 500
 
     cursor = None
@@ -339,47 +608,62 @@ def consultar_cenario(cenario_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Consultar o cenário
-        cursor.execute("""
+        # Consultar os dados básicos do cenário.
+        cursor.execute(
+            """
             SELECT id, titulo, descricao, categoria, dificuldade
             FROM cenario
             WHERE id = %s AND ativo = TRUE
-        """, (cenario_id,))
+            """,
+            (cenario_id,),
+        )
 
         cenario = cursor.fetchone()
 
         if cenario is None:
             return jsonify({
-                "erro": "Cenário não encontrado."
+                "erro": "Cenário não encontrado.",
             }), 404
 
-        # Consultar as ações do cenário
-        cursor.execute("""
-            SELECT id, descricao, resultado, relevante, pontos
+        # Enviar somente as opções de investigação.
+        # Resultado, relevância e pontuação são liberados após a ação.
+        cursor.execute(
+            """
+            SELECT id, descricao
             FROM acao
             WHERE cenario_id = %s
             ORDER BY id
-        """, (cenario_id,))
+            """,
+            (cenario_id,),
+        )
 
         acoes = cursor.fetchall()
 
-        # Consultar as dicas
-        cursor.execute("""
-            SELECT id, nivel, texto
+        # Enviar somente os níveis das dicas disponíveis.
+        # O texto é liberado progressivamente pelo endpoint protegido.
+        cursor.execute(
+            """
+            SELECT id, nivel
             FROM dica
             WHERE cenario_id = %s
             ORDER BY nivel
-        """, (cenario_id,))
+            """,
+            (cenario_id,),
+        )
 
         dicas = cursor.fetchall()
 
-        # Consultar os diagnósticos possíveis
-        cursor.execute("""
-            SELECT id, descricao, correto, explicacao
+        # Enviar somente as alternativas de diagnóstico.
+        # Não revelar correto nem explicacao antes da resposta.
+        cursor.execute(
+            """
+            SELECT id, descricao
             FROM diagnostico
             WHERE cenario_id = %s
             ORDER BY id
-        """, (cenario_id,))
+            """,
+            (cenario_id,),
+        )
 
         diagnosticos = cursor.fetchall()
 
@@ -387,14 +671,14 @@ def consultar_cenario(cenario_id):
             "cenario": cenario,
             "acoes": acoes,
             "dicas": dicas,
-            "diagnosticos": diagnosticos
+            "diagnosticos": diagnosticos,
         }), 200
 
     except Exception:
         app.logger.exception("Erro ao consultar cenário")
 
         return jsonify({
-            "erro": "Não foi possível consultar o cenário."
+            "erro": "Não foi possível consultar o cenário.",
         }), 500
 
     finally:
@@ -403,32 +687,73 @@ def consultar_cenario(cenario_id):
 
         connection.close()
 
+
+# -----------------------------------------------------------------------------
+# Iniciar tentativa
+# -----------------------------------------------------------------------------
+
 @app.route("/tentativas", methods=["POST"])
 @jwt_required()
 def iniciar_tentativa():
+    """
+    Inicia uma nova tentativa de estudo de caso para o usuário autenticado.
 
+    Recebe o identificador do cenário por meio de uma requisição
+    HTTP POST em formato JSON.
+
+    Dados esperados:
+        cenario_id (int): Identificador do cenário que será realizado.
+
+    Processamento:
+        - Verifica se os dados recebidos estão em formato JSON.
+        - Obtém o identificador do usuário pelo token JWT.
+        - Valida o identificador do cenário.
+        - Verifica a existência do usuário no banco de dados.
+        - Verifica se o cenário existe e está ativo.
+        - Cria um novo registro na tabela tentativa.
+        - Confirma a transação no banco de dados.
+        - Retorna os dados da tentativa criada.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Método HTTP:
+        POST
+
+    Endpoint:
+        /tentativas
+
+    Returns:
+        Response: Resposta JSON contendo o identificador da tentativa,
+            o usuário, o cenário e o estado inicial da atividade.
+
+    Códigos HTTP:
+        201: Tentativa iniciada com sucesso.
+        400: Dados inválidos ou identificador do cenário incorreto.
+        401: Token JWT ausente ou inválido.
+        404: Usuário não encontrado ou cenário inexistente/inativo.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
         return jsonify({
-            "erro": "Envie os dados em formato JSON."
+            "erro": "Envie os dados em formato JSON.",
         }), 400
 
-    # Recuperar o ID do usuário autenticado pelo token
     usuario_id = int(get_jwt_identity())
-
     cenario_id = dados.get("cenario_id")
 
     if type(cenario_id) is not int or cenario_id <= 0:
         return jsonify({
-            "erro": "Informe um cenario_id válido."
+            "erro": "Informe um cenario_id válido.",
         }), 400
 
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco de dados."
+            "erro": "Não foi possível conectar ao banco de dados.",
         }), 500
 
     cursor = None
@@ -436,45 +761,41 @@ def iniciar_tentativa():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o usuário existe
         cursor.execute(
             "SELECT id FROM usuario WHERE id = %s",
-            (usuario_id,)
+            (usuario_id,),
         )
 
         if cursor.fetchone() is None:
             return jsonify({
-                "erro": "Usuário não encontrado."
+                "erro": "Usuário não encontrado.",
             }), 404
 
-        # Verificar se o cenário existe e está ativo
         cursor.execute(
             """
             SELECT id, titulo
             FROM cenario
             WHERE id = %s AND ativo = TRUE
             """,
-            (cenario_id,)
+            (cenario_id,),
         )
 
         cenario = cursor.fetchone()
 
         if cenario is None:
             return jsonify({
-                "erro": "Cenário não encontrado ou inativo."
+                "erro": "Cenário não encontrado ou inativo.",
             }), 404
 
-        # Criar a tentativa
         cursor.execute(
             """
             INSERT INTO tentativa (usuario_id, cenario_id)
             VALUES (%s, %s)
             """,
-            (usuario_id, cenario_id)
+            (usuario_id, cenario_id),
         )
 
         tentativa_id = cursor.lastrowid
-
         connection.commit()
 
         return jsonify({
@@ -482,7 +803,7 @@ def iniciar_tentativa():
             "tentativa_id": tentativa_id,
             "usuario_id": usuario_id,
             "cenario": cenario["titulo"],
-            "concluida": False
+            "concluida": False,
         }), 201
 
     except Error:
@@ -490,7 +811,7 @@ def iniciar_tentativa():
         app.logger.exception("Erro ao iniciar tentativa")
 
         return jsonify({
-            "erro": "Não foi possível iniciar a tentativa."
+            "erro": "Não foi possível iniciar a tentativa.",
         }), 500
 
     finally:
@@ -499,31 +820,83 @@ def iniciar_tentativa():
 
         connection.close()
 
+
+# -----------------------------------------------------------------------------
+# Registrar ação de investigação
+# -----------------------------------------------------------------------------
+
 @app.route(
     "/tentativas/<int:tentativa_id>/acoes",
-    methods=["POST"]
+    methods=["POST"],
 )
 @jwt_required()
 def registrar_acao(tentativa_id):
+    """
+    Registra uma ação de investigação realizada pelo usuário.
+
+    Recebe o identificador da ação por meio de uma requisição
+    HTTP POST em formato JSON e registra sua execução na tentativa.
+
+    Parâmetros da rota:
+        tentativa_id (int): Identificador da tentativa em andamento.
+
+    Dados esperados:
+        acao_id (int): Identificador da ação de investigação escolhida.
+
+    Processamento:
+        - Valida os dados recebidos.
+        - Verifica se a conexão com o banco de dados foi estabelecida.
+        - Consulta a tentativa informada.
+        - Verifica se a tentativa pertence ao usuário autenticado.
+        - Impede novas investigações em tentativas concluídas.
+        - Verifica se a ação pertence ao cenário da tentativa.
+        - Impede que a mesma ação seja registrada duas vezes.
+        - Registra a ação realizada na tabela acao_tentativa.
+        - Armazena a pontuação correspondente à ação.
+        - Confirma a transação no banco de dados.
+        - Retorna o resultado da investigação realizada.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Método HTTP:
+        POST
+
+    Endpoint:
+        /tentativas/<tentativa_id>/acoes
+
+    Returns:
+        Response: Resposta JSON contendo os dados da ação,
+            seu resultado, relevância e pontos obtidos.
+
+    Códigos HTTP:
+        201: Ação registrada com sucesso.
+        400: Dados inválidos ou ação incompatível com o cenário.
+        401: Token JWT ausente ou inválido.
+        403: Tentativa pertence a outro usuário.
+        404: Tentativa ou ação não encontrada.
+        409: Ação já realizada ou tentativa concluída.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
         return jsonify({
-            "erro": "Envie os dados em formato JSON."
+            "erro": "Envie os dados em formato JSON.",
         }), 400
 
     acao_id = dados.get("acao_id")
 
     if type(acao_id) is not int or acao_id <= 0:
         return jsonify({
-            "erro": "Informe um acao_id válido."
+            "erro": "Informe um acao_id válido.",
         }), 400
 
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco."
+            "erro": "Não foi possível conectar ao banco.",
         }), 500
 
     cursor = None
@@ -531,65 +904,84 @@ def registrar_acao(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verifica se a tentativa existe e está aberta
-        cursor.execute("""
-    SELECT id, usuario_id, cenario_id, concluida
-    FROM tentativa
-    WHERE id = %s
-""", (tentativa_id,))
+        # Verificar se a tentativa existe.
+        cursor.execute(
+            """
+            SELECT id, usuario_id, cenario_id, concluida
+            FROM tentativa
+            WHERE id = %s
+            """,
+            (tentativa_id,),
+        )
 
         tentativa = cursor.fetchone()
 
         if tentativa is None:
             return jsonify({
-                "erro": "Tentativa não encontrada."
+                "erro": "Tentativa não encontrada.",
             }), 404
-                # Recuperar o usuário autenticado
+
         usuario_autenticado = int(get_jwt_identity())
 
-        # Verificar se a tentativa pertence ao usuário
         if tentativa["usuario_id"] != usuario_autenticado:
             return jsonify({
-                "erro": "Você não tem permissão para acessar esta tentativa."
+                "erro": "Você não tem permissão para acessar esta tentativa.",
             }), 403
+
         if tentativa["concluida"]:
             return jsonify({
-                "erro": "Esta tentativa já foi concluída."
+                "erro": "Esta tentativa já foi concluída.",
             }), 409
 
-        # Verifica se a ação pertence ao cenário da tentativa
-        cursor.execute("""
-            SELECT id, cenario_id, descricao, resultado,
-                   relevante, pontos
+        # Verificar se a ação pertence ao cenário da tentativa.
+        cursor.execute(
+            """
+            SELECT id, cenario_id, descricao, resultado, relevante, pontos
             FROM acao
             WHERE id = %s
-        """, (acao_id,))
+            """,
+            (acao_id,),
+        )
 
         acao = cursor.fetchone()
 
         if acao is None:
             return jsonify({
-                "erro": "Ação não encontrada."
+                "erro": "Ação não encontrada.",
             }), 404
 
         if acao["cenario_id"] != tentativa["cenario_id"]:
             return jsonify({
-                "erro": "Esta ação não pertence ao cenário da tentativa."
+                "erro": "Esta ação não pertence ao cenário da tentativa.",
             }), 400
 
-        # Registra a ação realizada
-        cursor.execute("""
+        # Impedir que a mesma ação seja pontuada novamente.
+        cursor.execute(
+            """
+            SELECT id
+            FROM acao_tentativa
+            WHERE tentativa_id = %s
+              AND acao_id = %s
+            """,
+            (tentativa_id, acao_id),
+        )
+
+        if cursor.fetchone() is not None:
+            return jsonify({
+                "erro": "Você já realizou esta investigação nesta tentativa.",
+            }), 409
+
+        cursor.execute(
+            """
             INSERT INTO acao_tentativa (
                 tentativa_id,
                 acao_id,
                 pontos_obtidos
             )
             VALUES (%s, %s, %s)
-        """, (
-            tentativa_id,
-            acao_id,
-            acao["pontos"]
-        ))
+            """,
+            (tentativa_id, acao_id, acao["pontos"]),
+        )
 
         registro_id = cursor.lastrowid
         connection.commit()
@@ -598,18 +990,25 @@ def registrar_acao(tentativa_id):
             "mensagem": "Ação registrada com sucesso.",
             "registro_id": registro_id,
             "tentativa_id": tentativa_id,
+            "acao_id": acao["id"],
             "acao": acao["descricao"],
             "resultado": acao["resultado"],
             "relevante": bool(acao["relevante"]),
-            "pontos_obtidos": acao["pontos"]
+            "pontos_obtidos": acao["pontos"],
         }), 201
+
+    except IntegrityError:
+        connection.rollback()
+        return jsonify({
+            "erro": "Você já realizou esta investigação nesta tentativa.",
+        }), 409
 
     except Exception:
         connection.rollback()
         app.logger.exception("Erro ao registrar ação")
 
         return jsonify({
-            "erro": "Não foi possível registrar a ação."
+            "erro": "Não foi possível registrar a ação.",
         }), 500
 
     finally:
@@ -617,17 +1016,67 @@ def registrar_acao(tentativa_id):
             cursor.close()
 
         connection.close()
+
+
+# -----------------------------------------------------------------------------
+# Solicitar dica progressiva
+# -----------------------------------------------------------------------------
+
 @app.route(
     "/tentativas/<int:tentativa_id>/dicas",
-    methods=["POST"]
+    methods=["POST"],
 )
 @jwt_required()
 def solicitar_dica(tentativa_id):
+    """
+    Disponibiliza a próxima dica disponível para o usuário
+    durante um estudo de caso.
+
+    A função identifica o próximo nível de dica ainda não
+    utilizado pelo aluno e registra sua solicitação no banco
+    de dados.
+
+    Parâmetros da rota:
+        tentativa_id (int): Identificador da tentativa em andamento.
+
+    Método HTTP:
+        POST
+
+    Endpoint:
+        /tentativas/<tentativa_id>/dicas
+
+    Processamento:
+        - Estabelece uma conexão com o banco de dados.
+        - Consulta a tentativa informada.
+        - Verifica se a tentativa pertence ao usuário autenticado.
+        - Impede solicitações em tentativas já concluídas.
+        - Identifica o próximo nível de dica disponível.
+        - Recupera o texto da dica correspondente ao cenário.
+        - Registra a dica utilizada na tabela dica_tentativa.
+        - Atualiza a quantidade de dicas utilizadas na tentativa.
+        - Confirma a transação no banco de dados.
+        - Retorna o conteúdo da dica disponibilizada.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Returns:
+        Response: Resposta JSON contendo o identificador da tentativa,
+            o nível e o texto da dica disponibilizada.
+
+    Códigos HTTP:
+        200: Dica disponibilizada com sucesso.
+        401: Token JWT ausente ou inválido.
+        403: Tentativa pertence a outro usuário.
+        404: Tentativa não encontrada ou não existem mais dicas.
+        409: Tentativa já concluída.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco."
+            "erro": "Não foi possível conectar ao banco.",
         }), 500
 
     cursor = None
@@ -635,77 +1084,76 @@ def solicitar_dica(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se a tentativa existe
-        cursor.execute("""
-    SELECT id, usuario_id, cenario_id, concluida
-    FROM tentativa
-    WHERE id = %s
-""", (tentativa_id,))
+        cursor.execute(
+            """
+            SELECT id, usuario_id, cenario_id, concluida
+            FROM tentativa
+            WHERE id = %s
+            """,
+            (tentativa_id,),
+        )
 
         tentativa = cursor.fetchone()
 
         if tentativa is None:
             return jsonify({
-                "erro": "Tentativa não encontrada."
+                "erro": "Tentativa não encontrada.",
             }), 404
 
-        # Recuperar o usuário autenticado
         usuario_autenticado = int(get_jwt_identity())
 
-        # Verificar se a tentativa pertence ao usuário
         if tentativa["usuario_id"] != usuario_autenticado:
             return jsonify({
-                "erro": "Você não tem permissão para acessar esta tentativa."
+                "erro": "Você não tem permissão para acessar esta tentativa.",
             }), 403
 
         if tentativa["concluida"]:
             return jsonify({
-                "erro": "Esta tentativa já foi concluída."
+                "erro": "Esta tentativa já foi concluída.",
             }), 409
 
-        # Descobrir o próximo nível ainda não utilizado
-        cursor.execute("""
+        # Descobrir o próximo nível ainda não utilizado.
+        cursor.execute(
+            """
             SELECT COALESCE(MAX(d.nivel), 0) + 1 AS proximo_nivel
             FROM dica_tentativa AS dt
             INNER JOIN dica AS d
                 ON d.id = dt.dica_id
             WHERE dt.tentativa_id = %s
-        """, (tentativa_id,))
+            """,
+            (tentativa_id,),
+        )
 
         proximo_nivel = cursor.fetchone()["proximo_nivel"]
 
-        # Buscar a dica do nível seguinte para este cenário
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT id, nivel, texto
             FROM dica
             WHERE cenario_id = %s
               AND nivel = %s
-        """, (
-            tentativa["cenario_id"],
-            proximo_nivel
-        ))
+            """,
+            (tentativa["cenario_id"], proximo_nivel),
+        )
 
         dica = cursor.fetchone()
 
         if dica is None:
             return jsonify({
-                "erro": "Não há mais dicas disponíveis para este cenário."
+                "erro": "Não há mais dicas disponíveis para este cenário.",
             }), 404
 
-        # Registrar a dica utilizada
-        cursor.execute("""
-            INSERT INTO dica_tentativa (
-                tentativa_id,
-                dica_id
-            )
+        cursor.execute(
+            """
+            INSERT INTO dica_tentativa (tentativa_id, dica_id)
             VALUES (%s, %s)
-        """, (
-            tentativa_id,
-            dica["id"]
-        ))
+            """,
+            (tentativa_id, dica["id"]),
+        )
 
-        # Atualizar a quantidade de dicas usadas
-        cursor.execute("""
+        # Atualizar a quantidade de dicas utilizadas.
+        cursor.execute(
+            """
             UPDATE tentativa
             SET dicas_usadas = (
                 SELECT COUNT(*)
@@ -713,10 +1161,9 @@ def solicitar_dica(tentativa_id):
                 WHERE tentativa_id = %s
             )
             WHERE id = %s
-        """, (
-            tentativa_id,
-            tentativa_id
-        ))
+            """,
+            (tentativa_id, tentativa_id),
+        )
 
         connection.commit()
 
@@ -724,7 +1171,7 @@ def solicitar_dica(tentativa_id):
             "mensagem": "Dica disponibilizada com sucesso.",
             "tentativa_id": tentativa_id,
             "nivel": dica["nivel"],
-            "texto": dica["texto"]
+            "texto": dica["texto"],
         }), 200
 
     except Exception:
@@ -732,7 +1179,7 @@ def solicitar_dica(tentativa_id):
         app.logger.exception("Erro ao solicitar dica")
 
         return jsonify({
-            "erro": "Não foi possível solicitar a dica."
+            "erro": "Não foi possível solicitar a dica.",
         }), 500
 
     finally:
@@ -741,32 +1188,88 @@ def solicitar_dica(tentativa_id):
 
         connection.close()
 
+
+# -----------------------------------------------------------------------------
+# Avaliar diagnóstico
+# -----------------------------------------------------------------------------
+
 @app.route(
     "/tentativas/<int:tentativa_id>/finalizar",
-    methods=["POST"]
+    methods=["POST"],
 )
 @jwt_required()
 def finalizar_tentativa(tentativa_id):
+    """
+    Avalia o diagnóstico escolhido pelo usuário e atualiza
+    o resultado da tentativa no banco de dados.
 
+    Recebe o identificador do diagnóstico por meio de uma
+    requisição HTTP POST em formato JSON.
+
+    Parâmetros da rota:
+        tentativa_id (int): Identificador da tentativa em andamento.
+
+    Dados esperados:
+        diagnostico_id (int): Identificador do diagnóstico escolhido.
+
+    Processamento:
+        - Valida os dados recebidos.
+        - Obtém o identificador do usuário autenticado pelo JWT.
+        - Consulta a tentativa informada.
+        - Verifica se a tentativa pertence ao usuário autenticado.
+        - Impede avaliações em tentativas já concluídas.
+        - Verifica se o diagnóstico pertence ao cenário da tentativa.
+        - Impede que uma alternativa seja respondida mais de uma vez.
+        - Registra a resposta na tabela resposta_diagnostico.
+        - Aplica uma penalidade de 2 pontos para diagnósticos incorretos.
+        - Calcula a pontuação considerando as investigações e penalidades.
+        - Impede que a pontuação final seja inferior a zero.
+        - Conclui a tentativa somente quando o diagnóstico está correto.
+        - Mantém a tentativa aberta quando o diagnóstico está incorreto.
+        - Confirma as alterações no banco de dados.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Método HTTP:
+        POST
+
+    Endpoint:
+        /tentativas/<tentativa_id>/finalizar
+
+    Returns:
+        Response: Resposta JSON contendo o resultado da avaliação,
+            o diagnóstico escolhido, sua explicação, a penalidade
+            aplicada, a pontuação atualizada e o estado da tentativa.
+
+    Códigos HTTP:
+        200: Diagnóstico avaliado com sucesso, correto ou incorreto.
+        400: Dados inválidos ou diagnóstico incompatível com o cenário.
+        401: Token JWT ausente ou inválido.
+        403: Tentativa pertence a outro usuário.
+        404: Tentativa não encontrada.
+        409: Tentativa já concluída ou alternativa já respondida.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
         return jsonify({
-            "erro": "Envie os dados em formato JSON."
+            "erro": "Envie os dados em formato JSON.",
         }), 400
 
     diagnostico_id = dados.get("diagnostico_id")
 
     if type(diagnostico_id) is not int or diagnostico_id <= 0:
         return jsonify({
-            "erro": "Informe um diagnostico_id válido."
+            "erro": "Informe um diagnostico_id válido.",
         }), 400
 
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco."
+            "erro": "Não foi possível conectar ao banco.",
         }), 500
 
     cursor = None
@@ -774,91 +1277,174 @@ def finalizar_tentativa(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Buscar a tentativa
-        cursor.execute("""
-        SELECT id, usuario_id, cenario_id, concluida
-        FROM tentativa
-        WHERE id = %s
-    """, (tentativa_id,))
+        # Buscar a tentativa.
+        cursor.execute(
+            """
+            SELECT id, usuario_id, cenario_id, concluida
+            FROM tentativa
+            WHERE id = %s
+            """,
+            (tentativa_id,),
+        )
 
         tentativa = cursor.fetchone()
 
         if tentativa is None:
             return jsonify({
-                "erro": "Tentativa não encontrada."
+                "erro": "Tentativa não encontrada.",
             }), 404
 
-        # Recuperar o usuário autenticado
         usuario_autenticado = int(get_jwt_identity())
 
-        # Verificar se a tentativa pertence ao usuário
         if tentativa["usuario_id"] != usuario_autenticado:
             return jsonify({
-                "erro": "Você não tem permissão para acessar esta tentativa."
+                "erro": "Você não tem permissão para acessar esta tentativa.",
             }), 403
+
         if tentativa["concluida"]:
             return jsonify({
-                "erro": "Esta tentativa já foi concluída."
+                "erro": "Esta tentativa já foi concluída.",
             }), 409
 
-        # Verificar se o diagnóstico pertence ao cenário
-        cursor.execute("""
-            SELECT id, descricao, correto
+        # Verificar se o diagnóstico pertence ao cenário.
+        cursor.execute(
+            """
+            SELECT id, descricao, correto, explicacao
             FROM diagnostico
             WHERE id = %s
               AND cenario_id = %s
-        """, (
-            diagnostico_id,
-            tentativa["cenario_id"]
-        ))
+            """,
+            (diagnostico_id, tentativa["cenario_id"]),
+        )
 
         diagnostico = cursor.fetchone()
 
         if diagnostico is None:
             return jsonify({
-                "erro": "Diagnóstico inválido para este cenário."
+                "erro": "Diagnóstico inválido para este cenário.",
             }), 400
 
-        # Somar os pontos das ações realizadas
-        cursor.execute("""
+        # Impedir que a mesma alternativa seja respondida novamente.
+        cursor.execute(
+            """
+            SELECT id
+            FROM resposta_diagnostico
+            WHERE tentativa_id = %s
+              AND diagnostico_id = %s
+            """,
+            (tentativa_id, diagnostico_id),
+        )
+
+        if cursor.fetchone() is not None:
+            return jsonify({
+                "erro": "Você já respondeu esta alternativa. Escolha outra.",
+            }), 409
+
+        acertou = bool(diagnostico["correto"])
+        penalidade = 0.00 if acertou else 2.00
+
+        # Registrar a resposta.
+        cursor.execute(
+            """
+            INSERT INTO resposta_diagnostico (
+                tentativa_id,
+                diagnostico_id,
+                correto,
+                penalidade
+            )
+            VALUES (%s, %s, %s, %s)
+            """,
+            (tentativa_id, diagnostico_id, acertou, penalidade),
+        )
+
+        # Somar os pontos das investigações.
+        cursor.execute(
+            """
             SELECT COALESCE(SUM(pontos_obtidos), 0) AS total
             FROM acao_tentativa
             WHERE tentativa_id = %s
-        """, (tentativa_id,))
+            """,
+            (tentativa_id,),
+        )
 
-        pontuacao = cursor.fetchone()["total"]
+        pontos_acoes = cursor.fetchone()["total"] or 0
 
-        # Finalizar a tentativa
-        cursor.execute("""
-            UPDATE tentativa
-            SET diagnostico_id = %s,
-                fim = CURRENT_TIMESTAMP,
-                pontuacao = %s,
-                concluida = TRUE
-            WHERE id = %s
-        """, (
-            diagnostico_id,
-            pontuacao,
-            tentativa_id
-        ))
+        # Somar as penalidades acumuladas.
+        cursor.execute(
+            """
+            SELECT COALESCE(SUM(penalidade), 0) AS total
+            FROM resposta_diagnostico
+            WHERE tentativa_id = %s
+            """,
+            (tentativa_id,),
+        )
+
+        total_penalidades = cursor.fetchone()["total"] or 0
+
+        pontuacao = max(
+            round(float(pontos_acoes) - float(total_penalidades), 2),
+            0.0,
+        )
+
+        if acertou:
+            # Encerrar a tentativa somente com a resposta correta.
+            cursor.execute(
+                """
+                UPDATE tentativa
+                SET diagnostico_id = %s,
+                    fim = CURRENT_TIMESTAMP,
+                    pontuacao = %s,
+                    concluida = TRUE
+                WHERE id = %s
+                """,
+                (diagnostico_id, pontuacao, tentativa_id),
+            )
+
+            mensagem = "Parabéns! Você identificou corretamente o problema."
+
+        else:
+            # Manter a tentativa aberta para uma nova resposta.
+            cursor.execute(
+                """
+                UPDATE tentativa
+                SET pontuacao = %s
+                WHERE id = %s
+                """,
+                (pontuacao, tentativa_id),
+            )
+
+            mensagem = (
+                "Essa alternativa não corresponde às evidências. "
+                "Tente novamente!"
+            )
 
         connection.commit()
 
         return jsonify({
-            "mensagem": "Tentativa concluída com sucesso.",
+            "mensagem": mensagem,
             "tentativa_id": tentativa_id,
+            "diagnostico_id": diagnostico_id,
             "diagnostico": diagnostico["descricao"],
-            "diagnostico_correto": bool(diagnostico["correto"]),
-            "pontuacao": float(pontuacao),
-            "concluida": True
+            "diagnostico_correto": acertou,
+            "explicacao": diagnostico["explicacao"],
+            "penalidade": float(penalidade),
+            "pontuacao": pontuacao,
+            "tentativa_concluida": acertou,
         }), 200
+
+    except IntegrityError:
+        connection.rollback()
+
+        return jsonify({
+            "erro": "Esta alternativa já foi respondida nesta tentativa.",
+        }), 409
 
     except Exception:
         connection.rollback()
-        app.logger.exception("Erro ao finalizar tentativa")
+        app.logger.exception("Erro ao avaliar diagnóstico")
 
         return jsonify({
-            "erro": "Não foi possível finalizar a tentativa."
+            "erro": "Não foi possível avaliar o diagnóstico.",
         }), 500
 
     finally:
@@ -866,14 +1452,66 @@ def finalizar_tentativa(tentativa_id):
             cursor.close()
 
         connection.close()
+
+
+# -----------------------------------------------------------------------------
+# Consultar e restaurar tentativa
+# -----------------------------------------------------------------------------
+
 @app.route("/tentativas/<int:tentativa_id>", methods=["GET"])
 @jwt_required()
 def consultar_tentativa(tentativa_id):
+    """
+    Consulta e recupera os dados de uma tentativa realizada
+    pelo usuário autenticado.
+
+    A função permite restaurar o estado de uma atividade,
+    recuperando as informações do cenário, as investigações,
+    as dicas utilizadas e o histórico de respostas.
+
+    Parâmetros da rota:
+        tentativa_id (int): Identificador da tentativa consultada.
+
+    Método HTTP:
+        GET
+
+    Endpoint:
+        /tentativas/<tentativa_id>
+
+    Processamento:
+        - Estabelece uma conexão com o banco de dados.
+        - Obtém o identificador do usuário pelo token JWT.
+        - Consulta os dados principais da tentativa.
+        - Verifica se a tentativa pertence ao usuário autenticado.
+        - Recupera as ações de investigação realizadas.
+        - Recupera as dicas utilizadas durante a atividade.
+        - Recupera o histórico das respostas de diagnóstico.
+        - Organiza os dados para retorno em formato JSON.
+        - Converte valores numéricos e booleanos quando necessário.
+        - Encerra o cursor e a conexão com o banco de dados.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Returns:
+        Response: Objeto JSON contendo:
+            tentativa: Dados gerais da atividade e pontuação.
+            acoes_realizadas: Histórico das investigações.
+            dicas_utilizadas: Dicas solicitadas pelo usuário.
+            respostas_diagnostico: Histórico das respostas,
+                explicações e penalidades.
+
+    Códigos HTTP:
+        200: Dados da tentativa recuperados com sucesso.
+        401: Token JWT ausente ou inválido.
+        404: Tentativa não encontrada ou não pertence ao usuário.
+        500: Erro de conexão ou processamento no banco de dados.
+    """
     connection = get_connection()
 
     if connection is None:
         return jsonify({
-            "erro": "Não foi possível conectar ao banco."
+            "erro": "Não foi possível conectar ao banco.",
         }), 500
 
     cursor = None
@@ -881,43 +1519,47 @@ def consultar_tentativa(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Buscar os dados principais da tentativa
-        cursor.execute("""
-       SELECT
-                    t.id,
-                    u.nome_usuario,
-                    c.titulo AS cenario,
-                    d.descricao AS diagnostico,
-                    d.correto AS diagnostico_correto,
-                    t.inicio,
-                    t.fim,
-                    t.pontuacao,
-                    t.dicas_usadas,
-                    t.concluida
-                FROM tentativa AS t
-                INNER JOIN usuario AS u
-                    ON u.id = t.usuario_id
-                INNER JOIN cenario AS c
-                    ON c.id = t.cenario_id
-                LEFT JOIN diagnostico AS d
-                    ON d.id = t.diagnostico_id
-                WHERE t.id = %s
-                AND t.usuario_id = %s
-            """, (
-                tentativa_id,
-                int(get_jwt_identity())
-            ))
+        # Buscar os dados principais da tentativa.
+        cursor.execute(
+            """
+            SELECT
+                t.id,
+                t.cenario_id,
+                u.nome_usuario,
+                c.titulo AS cenario,
+                d.descricao AS diagnostico,
+                d.correto AS diagnostico_correto,
+                d.explicacao AS explicacao_diagnostico,
+                t.inicio,
+                t.fim,
+                t.pontuacao,
+                t.dicas_usadas,
+                t.concluida
+            FROM tentativa AS t
+            INNER JOIN usuario AS u
+                ON u.id = t.usuario_id
+            INNER JOIN cenario AS c
+                ON c.id = t.cenario_id
+            LEFT JOIN diagnostico AS d
+                ON d.id = t.diagnostico_id
+            WHERE t.id = %s
+              AND t.usuario_id = %s
+            """,
+            (tentativa_id, int(get_jwt_identity())),
+        )
 
         tentativa = cursor.fetchone()
 
         if tentativa is None:
             return jsonify({
-                "erro": "Tentativa não encontrada."
+                "erro": "Tentativa não encontrada.",
             }), 404
 
-        # Buscar as ações realizadas
-        cursor.execute("""
+        # Buscar as ações realizadas.
+        cursor.execute(
+            """
             SELECT
+                a.id AS acao_id,
                 a.descricao,
                 a.relevante,
                 at.pontos_obtidos,
@@ -927,14 +1569,15 @@ def consultar_tentativa(tentativa_id):
                 ON a.id = at.acao_id
             WHERE at.tentativa_id = %s
             ORDER BY at.realizada_em, at.id
-        """, (
-            tentativa_id,
-        ))
+            """,
+            (tentativa_id,),
+        )
 
         acoes = cursor.fetchall()
 
-        # Buscar as dicas utilizadas
-        cursor.execute("""
+        # Buscar as dicas utilizadas.
+        cursor.execute(
+            """
             SELECT
                 d.nivel,
                 d.texto,
@@ -944,11 +1587,34 @@ def consultar_tentativa(tentativa_id):
                 ON d.id = dt.dica_id
             WHERE dt.tentativa_id = %s
             ORDER BY d.nivel
-        """, (tentativa_id,))
+            """,
+            (tentativa_id,),
+        )
 
         dicas = cursor.fetchall()
 
-        # Preparar os valores para o JSON
+        # Buscar o histórico das respostas de diagnóstico.
+        cursor.execute(
+            """
+            SELECT
+                rd.diagnostico_id,
+                d.descricao AS diagnostico,
+                d.explicacao,
+                rd.correto,
+                rd.penalidade,
+                rd.respondida_em
+            FROM resposta_diagnostico AS rd
+            INNER JOIN diagnostico AS d
+                ON d.id = rd.diagnostico_id
+            WHERE rd.tentativa_id = %s
+            ORDER BY rd.respondida_em, rd.id
+            """,
+            (tentativa_id,),
+        )
+
+        respostas_diagnostico = cursor.fetchall()
+
+        # Preparar os valores para o JSON.
         tentativa["pontuacao"] = float(tentativa["pontuacao"])
         tentativa["concluida"] = bool(tentativa["concluida"])
 
@@ -960,10 +1626,15 @@ def consultar_tentativa(tentativa_id):
         for acao in acoes:
             acao["relevante"] = bool(acao["relevante"])
 
+        for resposta in respostas_diagnostico:
+            resposta["correto"] = bool(resposta["correto"])
+            resposta["penalidade"] = float(resposta["penalidade"])
+
         return jsonify({
             "tentativa": tentativa,
             "acoes_realizadas": acoes,
-            "dicas_utilizadas": dicas
+            "dicas_utilizadas": dicas,
+            "respostas_diagnostico": respostas_diagnostico,
         }), 200
 
     except Exception:
@@ -971,7 +1642,7 @@ def consultar_tentativa(tentativa_id):
         app.logger.exception("Erro ao consultar tentativa")
 
         return jsonify({
-            "erro": "Não foi possível consultar a tentativa."
+            "erro": "Não foi possível consultar a tentativa.",
         }), 500
 
     finally:
@@ -980,6 +1651,21 @@ def consultar_tentativa(tentativa_id):
 
         connection.close()
 
-        
+
+# -----------------------------------------------------------------------------
+# Inicialização local
+# -----------------------------------------------------------------------------
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    modo_debug = os.getenv("FLASK_DEBUG", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+    app.run(
+        host=os.getenv("FLASK_HOST", "127.0.0.1"),
+        port=int(os.getenv("FLASK_PORT", "5000")),
+        debug=modo_debug,
+    )

@@ -1,4 +1,22 @@
+<!--
+  Tela inicial do TECHFIX AI.
 
+  Responsável por integrar os componentes de apresentação,
+  navegação e seleção dos estudos de caso.
+
+  Principais responsabilidades:
+  - Apresentar o cabeçalho da aplicação.
+  - Exibir a apresentação inicial do sistema.
+  - Carregar e apresentar os cenários disponíveis.
+  - Gerenciar o início de novas tentativas.
+  - Encaminhar o usuário para a tela de simulação.
+  - Apresentar o rodapé da aplicação.
+
+  Integrações:
+  - useCenarios: gerenciamento dos estudos de caso.
+  - useTentativas: gerenciamento das tentativas.
+  - Vue Router: navegação entre as telas.
+-->
 <script setup>
 import { useRouter } from 'vue-router'
 
@@ -11,9 +29,21 @@ import { useTentativas } from '../composables/useTentativas.js'
 import { useCenarios } from '../composables/useCenarios.js'
 
 const router = useRouter()
-
+/**
+ * Nome da aplicação apresentado no cabeçalho.
+ *
+ * @type {string}
+ */
 const nomeSistema = 'TECHFIX AI'
-
+/**
+ * Texto utilizado na apresentação inicial do TECHFIX AI.
+ *
+ * Descreve a proposta educacional da aplicação,
+ * destacando os desafios interativos de montagem
+ * e manutenção de computadores.
+ *
+ * @type {string}
+ */
 const descricao =
   'Desenvolva suas habilidades em montagem e manutenção de computadores por meio de desafios interativos e situações do dia a dia.'
 
@@ -34,7 +64,26 @@ const {
   iniciarTentativa
 } = useTentativas()
 
-// Iniciar desafio e abrir a tela de simulação.
+/**
+ * Inicia uma tentativa para o cenário selecionado.
+ *
+ * Utiliza o composable useTentativas para solicitar
+ * a criação de uma nova tentativa ao backend.
+ *
+ * Após a criação, utiliza o Vue Router para encaminhar
+ * o usuário à tela de simulação, enviando os identificadores
+ * da tentativa e do cenário pela rota.
+ *
+ * Caso ocorra uma falha durante o processo, registra
+ * o erro no console.
+ *
+ * @param {number|string} cenarioId Identificador do cenário
+ * selecionado pelo usuário.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após a tentativa
+ * ser criada e a navegação ser processada.
+ */
 async function iniciarDesafio(cenarioId) {
   try {
     const resultado = await iniciarTentativa(cenarioId)
@@ -52,7 +101,15 @@ async function iniciarDesafio(cenarioId) {
   }
 }
 </script>
+<!--
+  Estrutura visual da página inicial.
 
+  Organiza:
+  - AppHeader: cabeçalho principal.
+  - HeroSection: apresentação do sistema.
+  - ScenarioSection: listagem e seleção dos cenários.
+  - AppFooter: rodapé da aplicação.
+-->
 <template>
   <div class="pagina">
 

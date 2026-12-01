@@ -1,5 +1,26 @@
+<!--
+  Tela responsável pela autenticação dos usuários no TECHFIX AI.
 
+  Principais responsabilidades:
+  - Apresentar o formulário de login.
+  - Coletar nome de usuário e senha.
+  - Permitir mostrar ou ocultar a senha.
+  - Realizar a autenticação por meio do composable useAuth.
+  - Apresentar mensagens de erro.
+  - Controlar o estado de carregamento.
+  - Redirecionar o usuário após a autenticação.
+  - Disponibilizar acesso à página inicial e ao cadastro.
+-->
 <script setup>
+/**
+ * Estados reativos utilizados no formulário de autenticação.
+ *
+ * nome_usuario: armazena o nome de usuário informado.
+ * senha: armazena a senha digitada.
+ * mostrarSenha: controla a visualização da senha.
+ * aceitouTermos: registra o estado de confirmação dos termos.
+ * modalTermosAberto: controla a abertura da janela dos termos.
+ */
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth.js'
@@ -16,14 +37,39 @@ const aceitouTermos = ref(false)
 
 // Controle da janela dos termos.
 const modalTermosAberto = ref(false)
-
+/**
+ * Abre a janela de apresentação dos Termos de Uso.
+ *
+ * Atualiza o estado modalTermosAberto para permitir
+ * a exibição do documento na interface.
+ */
 function abrirTermos() {
   modalTermosAberto.value = true
 }
-
+/**
+ * Fecha a janela de apresentação dos Termos de Uso.
+ *
+ * Atualiza o estado modalTermosAberto para ocultar
+ * o documento apresentado na interface.
+ */
 function fecharTermos() {
   modalTermosAberto.value = false
-}
+}/**
+ * Executa o processo de autenticação do usuário.
+ *
+ * Limpa mensagens de erro anteriores e encaminha
+ * as credenciais informadas ao composable useAuth.
+ *
+ * Após a autenticação bem-sucedida, redireciona
+ * o usuário para a página inicial da aplicação.
+ *
+ * Caso ocorra uma falha, registra o erro no console
+ * e mantém o usuário na tela de login.
+ *
+ * @async
+ * @returns {Promise<void>} Finaliza após o processamento
+ * da autenticação e do redirecionamento.
+ */
 async function enviarLogin() {
   limparErro()
 

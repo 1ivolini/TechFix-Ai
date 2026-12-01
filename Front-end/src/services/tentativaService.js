@@ -1,7 +1,38 @@
-
+/**
+ * Serviço responsável pela comunicação das operações
+ * relacionadas às tentativas de estudo de caso do TECHFIX AI.
+ *
+ * Centraliza as requisições HTTP utilizadas para iniciar,
+ * consultar e atualizar as tentativas dos usuários.
+ *
+ * Principais responsabilidades:
+ * - Iniciar novas tentativas.
+ * - Recuperar tentativas existentes.
+ * - Registrar ações de investigação.
+ * - Solicitar dicas progressivas.
+ * - Enviar respostas de diagnóstico para avaliação.
+ * - Processar as respostas retornadas pela API Flask.
+ * - Verificar a autenticação antes das requisições.
+ *
+ * @module tentativaService
+ */
 const API_URL = import.meta.env.VITE_API_URL
 
-// Iniciar uma tentativa utilizando autenticação JWT.
+/**
+ * Inicia uma nova tentativa de estudo de caso.
+ *
+ * Envia uma requisição HTTP POST para a API Flask,
+ * informando o identificador do cenário que será realizado.
+ *
+ * @param {number|string} cenarioId Identificador do cenário.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Dados da tentativa criada,
+ * incluindo seu identificador e informações do cenário.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
 export async function iniciarTentativa(cenarioId, token) {
   if (!token) {
     throw new Error(
@@ -31,7 +62,22 @@ export async function iniciarTentativa(cenarioId, token) {
   return resultado
 }
 
-// Consultar uma tentativa já existente.
+/**
+ * Consulta os dados de uma tentativa já existente.
+ *
+ * Realiza uma requisição HTTP GET para recuperar as informações
+ * da atividade, incluindo os registros das investigações,
+ * as dicas utilizadas e o histórico das respostas.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Dados recuperados da tentativa,
+ * incluindo seu histórico e estado atual.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
 export async function consultarTentativa(tentativaId, token) {
   if (!token) {
     throw new Error(
@@ -60,7 +106,23 @@ export async function consultarTentativa(tentativaId, token) {
   return resultado
 }
 
-// Registrar uma ação na tentativa.
+/**
+ * Registra uma ação de investigação em uma tentativa.
+ *
+ * Envia uma requisição HTTP POST com o identificador
+ * da ação escolhida pelo usuário.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {number|string} acaoId Identificador da ação realizada.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Resultado da investigação,
+ * incluindo a descrição da ação, seu resultado,
+ * relevância e pontuação obtida.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
 export async function registrarAcao(tentativaId, acaoId, token) {
   if (!token) {
     throw new Error(
@@ -93,7 +155,21 @@ export async function registrarAcao(tentativaId, acaoId, token) {
   return resultado
 }
 
-// Solicitar a próxima dica de uma tentativa.
+/**
+ * Solicita a próxima dica disponível para uma tentativa.
+ *
+ * Envia uma requisição HTTP POST para obter a próxima
+ * orientação progressiva cadastrada para o cenário.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Dados da dica disponibilizada,
+ * incluindo seu nível e texto.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
 export async function solicitarDica(tentativaId, token) {
   if (!token) {
     throw new Error(
@@ -121,7 +197,28 @@ export async function solicitarDica(tentativaId, token) {
 
   return resultado
 }
-// Avaliar uma resposta de diagnóstico.
+/**
+ * Envia uma resposta de diagnóstico para avaliação.
+ *
+ * Realiza uma requisição HTTP POST para a API Flask,
+ * encaminhando o diagnóstico escolhido pelo usuário.
+ *
+ * O backend verifica se a alternativa está correta,
+ * registra a resposta e atualiza a pontuação da tentativa.
+ * A conclusão da atividade ocorre somente quando
+ * o diagnóstico está correto.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {number|string} diagnosticoId Identificador do diagnóstico.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Resultado da avaliação,
+ * incluindo correção, explicação, penalidade, pontuação
+ * atualizada e estado de conclusão da tentativa.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
 export async function finalizarTentativa(
   tentativaId,
   diagnosticoId,

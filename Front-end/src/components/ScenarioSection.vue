@@ -1,5 +1,50 @@
+<!--
+  Componente responsável pela apresentação dos estudos de caso
+  disponíveis no TECHFIX AI.
 
+  Principais responsabilidades:
+  - Apresentar a lista de cenários disponíveis.
+  - Exibir título, descrição, categoria e dificuldade.
+  - Apresentar os estados de carregamento e erro.
+  - Permitir iniciar um novo desafio.
+  - Exibir informações da tentativa iniciada.
+  - Permitir solicitar novamente o carregamento dos cenários.
+
+  Os dados são recebidos por propriedades e as ações do usuário
+  são comunicadas ao componente pai por meio de eventos.
+-->
 <script setup>
+/**
+ * Propriedades recebidas pelo componente.
+ *
+ * @property {Array<Object>} cenarios
+ * Lista de estudos de caso disponíveis.
+ * Valor padrão: array vazio.
+ *
+ * @property {boolean} carregando
+ * Indica se os cenários estão sendo carregados.
+ * Valor padrão: false.
+ *
+ * @property {string} erro
+ * Mensagem de erro durante a consulta dos cenários.
+ * Valor padrão: string vazia.
+ *
+ * @property {boolean} mostrarCenarios
+ * Controla a apresentação da listagem de cenários.
+ * Valor padrão: false.
+ *
+ * @property {Object|null} tentativa
+ * Dados da tentativa iniciada pelo usuário.
+ * Valor padrão: null.
+ *
+ * @property {boolean} iniciandoTentativa
+ * Indica se uma nova tentativa está sendo criada.
+ * Valor padrão: false.
+ *
+ * @property {string} erroTentativa
+ * Mensagem de erro durante a criação de uma tentativa.
+ * Valor padrão: string vazia.
+ */
 defineProps({
   cenarios: {
     type: Array,
@@ -32,12 +77,39 @@ defineProps({
     default: ''
   }
 })
-
+/**
+ * Eventos emitidos pelo componente.
+ *
+ * @event tentar-novamente
+ * Solicita ao componente pai uma nova consulta dos cenários.
+ *
+ * @event iniciar-desafio
+ * Solicita ao componente pai o início de uma tentativa.
+ *
+ * @param {number|string} cenarioId
+ * Identificador do cenário selecionado pelo usuário.
+ */
 const emit = defineEmits([
   'tentar-novamente',
   'iniciar-desafio'
 ])
-
+/**
+ * Formata o nível de dificuldade de um cenário para exibição.
+ *
+ * Converte os valores internos dos níveis de dificuldade
+ * para textos em português.
+ *
+ * Os níveis reconhecidos são:
+ * - facil: Fácil.
+ * - medio: Médio.
+ * - dificil: Difícil.
+ *
+ * @param {string|null|undefined} dificuldade
+ * Nível de dificuldade recebido do cenário.
+ *
+ * @returns {string} Nome formatado do nível de dificuldade
+ * ou o valor original quando não houver correspondência.
+ */
 function formatarDificuldade(dificuldade) {
   const niveis = {
     facil: 'Fácil',
@@ -50,6 +122,18 @@ function formatarDificuldade(dificuldade) {
 </script>
 
 <template>
+  <!--
+  Estrutura principal da seção de cenários.
+
+  Apresenta os diferentes estados da listagem:
+  - Estado inicial.
+  - Carregamento.
+  - Erro na consulta.
+  - Ausência de cenários.
+  - Lista de desafios disponíveis.
+  - Resultado da tentativa.
+  - Erro ao iniciar um desafio.
+-->
   <section id="cenarios" class="secao-cenarios">
 
     <div class="secao-cabecalho">

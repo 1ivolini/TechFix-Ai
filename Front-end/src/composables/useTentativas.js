@@ -1,4 +1,21 @@
-
+/**
+ * Composable responsável pelo gerenciamento das tentativas
+ * de estudo de caso no TECHFIX AI.
+ *
+ * Centraliza a comunicação com os serviços da API e controla
+ * os estados relacionados às atividades realizadas pelo aluno.
+ *
+ * Principais responsabilidades:
+ * - Iniciar novas tentativas.
+ * - Recuperar tentativas existentes.
+ * - Registrar ações de investigação.
+ * - Gerenciar as dicas progressivas.
+ * - Avaliar as respostas de diagnóstico.
+ * - Atualizar a pontuação e o estado da tentativa.
+ * - Manter o histórico das atividades realizadas.
+ *
+ * @module useTentativas
+ */
 import { ref } from 'vue'
 import { useAuth } from './useAuth.js'
 
@@ -9,7 +26,36 @@ import {
   solicitarDica as solicitarDicaApi,
   finalizarTentativa as finalizarTentativaApi
 } from '../services/tentativaService.js'
-
+/**
+ * Disponibiliza os estados e operações para gerenciamento
+ * das tentativas de estudo de caso.
+ *
+ * Retorna as referências reativas utilizadas pelos componentes
+ * Vue para acompanhar as investigações, dicas, diagnósticos,
+ * pontuação, carregamentos e possíveis erros.
+ *
+ * Também disponibiliza os métodos responsáveis por iniciar,
+ * restaurar e atualizar as tentativas.
+ *
+ * @returns {Object} Recursos de gerenciamento das tentativas:
+ * - tentativa: dados da tentativa atual.
+ * - acoesRegistradas: histórico de investigações.
+ * - dicasSolicitadas: dicas recebidas.
+ * - diagnosticosRespondidos: alternativas já respondidas.
+ * - resultadoDiagnostico: resultado da última avaliação.
+ * - carregando: estado de carregamento da tentativa.
+ * - registrandoAcao: estado de registro das investigações.
+ * - carregandoDica: estado de solicitação das dicas.
+ * - avaliandoDiagnostico: estado da avaliação.
+ * - erro: mensagem de erro geral.
+ * - erroDica: mensagem de erro das dicas.
+ * - erroDiagnostico: mensagem de erro dos diagnósticos.
+ * - iniciarTentativa: inicia uma nova atividade.
+ * - restaurarTentativa: recupera uma atividade existente.
+ * - registrarAcao: registra uma investigação.
+ * - solicitarDica: solicita uma dica.
+ * - avaliarDiagnostico: avalia uma resposta.
+ */
 export function useTentativas() {
   const { token, autenticado } = useAuth()
 
@@ -30,7 +76,15 @@ export function useTentativas() {
   const carregando = ref(false)
   const registrandoAcao = ref(false)
   const erro = ref('')
-
+/**
+ * Verifica se o usuário possui uma sessão autenticada.
+ *
+ * Confere a existência de um usuário autenticado e de um
+ * token JWT válido antes de permitir operações na API.
+ *
+ * @throws {Error} Caso o usuário não esteja autenticado
+ * ou não possua um token de acesso.
+ */
   function verificarAutenticacao() {
     if (!autenticado.value || !token.value) {
       throw new Error(
@@ -39,7 +93,20 @@ export function useTentativas() {
     }
   }
 
-  // Iniciar uma nova tentativa.
+/**
+ * Inicia uma nova tentativa de estudo de caso.
+ *
+ * Limpa os estados relacionados à tentativa anterior,
+ * verifica a autenticação e solicita ao backend a criação
+ * de uma nova tentativa para o cenário informado.
+ *
+ * @param {number|string} cenarioId Identificador do cenário.
+ *
+ * @returns {Promise<Object>} Dados da tentativa criada pela API.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou na criação da tentativa.
+ */
   async function iniciarTentativa(cenarioId) {
     erro.value = ''
     tentativa.value = null
@@ -72,7 +139,24 @@ export function useTentativas() {
     }
   }
 
-  // Restaurar uma tentativa existente.
+/**
+ * Recupera os dados de uma tentativa existente.
+ *
+ * Consulta o backend para restaurar o estado da atividade,
+ * incluindo as investigações realizadas, as dicas utilizadas
+ * e o histórico das respostas de diagnóstico.
+ *
+ * Atualiza os estados reativos para que a interface apresente
+ * as informações anteriormente registradas pelo aluno.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ *
+ * @returns {Promise<Object>} Dados recuperados da tentativa,
+ * incluindo cenário, investigações, dicas e respostas.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou na recuperação dos dados.
+ */
   async function restaurarTentativa(tentativaId) {
     erro.value = ''
     erroDica.value = ''
@@ -94,13 +178,14 @@ export function useTentativas() {
       tentativa.value = resultado.tentativa
 
       acoesRegistradas.value = (
-        resultado.acoes_realizadas || []
-      ).map(acao => ({
-        acao: acao.descricao,
-        relevante: acao.relevante,
-        pontos_obtidos: acao.pontos_obtidos,
-        realizada_em: acao.realizada_em
-      }))
+  resultado.acoes_realizadas || []
+).map(acao => ({
+  acao_id: Number(acao.acao_id),
+  acao: acao.descricao,
+  relevante: acao.relevante,
+  pontos_obtidos: acao.pontos_obtidos,
+  realizada_em: acao.realizada_em
+}))
 
       dicasSolicitadas.value = (
         resultado.dicas_utilizadas || []
@@ -136,7 +221,22 @@ export function useTentativas() {
     }
   }
 
-  // Registrar uma ação.
+/**
+ * Registra uma ação de investigação realizada pelo aluno.
+ *
+ * Encaminha os identificadores da tentativa e da ação ao backend.
+ * Após o registro bem-sucedido, adiciona o resultado ao histórico
+ * de investigações da interface.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {number|string} acaoId Identificador da ação realizada.
+ *
+ * @returns {Promise<Object>} Resultado da investigação,
+ * incluindo descrição, relevância e pontuação obtida.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou no registro da investigação.
+ */
   async function registrarAcao(tentativaId, acaoId) {
     erro.value = ''
 
@@ -163,7 +263,23 @@ export function useTentativas() {
     }
   }
 
-  // Solicitar uma dica.
+/**
+ * Solicita a próxima dica disponível para a tentativa.
+ *
+ * Realiza a comunicação com o backend para obter a próxima
+ * dica progressiva cadastrada para o cenário.
+ *
+ * Após receber a resposta, adiciona a dica à lista de dicas
+ * exibidas na interface.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ *
+ * @returns {Promise<Object>} Dados da dica disponibilizada,
+ * incluindo seu nível e conteúdo.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou na solicitação da dica.
+ */
   async function solicitarDica(tentativaId) {
     erroDica.value = ''
 
@@ -190,7 +306,27 @@ export function useTentativas() {
     }
   }
 
-  // Avaliar uma resposta de diagnóstico.
+/**
+ * Envia a resposta escolhida pelo aluno para avaliação.
+ *
+ * Encaminha os identificadores da tentativa e do diagnóstico
+ * ao backend, que verifica se a alternativa está correta.
+ *
+ * Atualiza o histórico de respostas, o feedback apresentado
+ * e o estado de conclusão da tentativa.
+ *
+ * Quando o diagnóstico está correto, atualiza a pontuação
+ * e marca a tentativa como concluída.
+ *
+ * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {number|string} diagnosticoId Identificador do diagnóstico.
+ *
+ * @returns {Promise<Object>} Resultado da avaliação,
+ * incluindo correção, explicação, penalidade e pontuação.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou na avaliação do diagnóstico.
+ */
   async function avaliarDiagnostico(tentativaId, diagnosticoId) {
     erroDiagnostico.value = ''
     resultadoDiagnostico.value = null

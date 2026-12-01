@@ -1,4 +1,20 @@
-
+/**
+ * Composable responsável pelo gerenciamento da autenticação
+ * dos usuários no TECHFIX AI.
+ *
+ * Este módulo centraliza as operações de cadastro, login,
+ * encerramento de sessão e gerenciamento dos dados do usuário.
+ *
+ * Principais responsabilidades:
+ * - Armazenar e recuperar o token JWT.
+ * - Recuperar os dados do usuário da sessão.
+ * - Controlar os estados de carregamento e erro.
+ * - Realizar o login por meio do serviço de autenticação.
+ * - Realizar o cadastro de novos usuários.
+ * - Encerrar a sessão do usuário.
+ * - Disponibilizar os recursos de autenticação
+ *   para os componentes da aplicação.
+ */
 import { ref, computed } from 'vue'
 
 import {
@@ -29,7 +45,16 @@ const erro = ref('')
 // Verificar se existe um token armazenado.
 const autenticado = computed(() => Boolean(token.value))
 
-// Salvar os dados da sessão.
+/**
+ * Armazena os dados da autenticação na sessão do navegador.
+ *
+ * Atualiza os estados reativos do token e do usuário e
+ * persiste essas informações utilizando sessionStorage.
+ *
+ * @param {Object} dados Dados retornados pela API de autenticação.
+ * @param {string} dados.token Token JWT gerado pelo backend.
+ * @param {Object} dados.usuario Informações do usuário autenticado.
+ */
 function salvarSessao(dados) {
   token.value = dados.token
   usuario.value = dados.usuario
@@ -37,8 +62,24 @@ function salvarSessao(dados) {
   sessionStorage.setItem('token', dados.token)
   sessionStorage.setItem('usuario', JSON.stringify(dados.usuario))
 }
-
-// Realizar login.
+/**
+ * Realiza a autenticação de um usuário no TECHFIX AI.
+ *
+ * Envia as credenciais ao serviço de autenticação e,
+ * após o sucesso, armazena os dados da sessão.
+ *
+ * Durante a operação, controla os estados de carregamento
+ * e registra possíveis mensagens de erro.
+ *
+ * @param {Object} credenciais Dados utilizados na autenticação.
+ * @param {string} credenciais.nome_usuario Nome de usuário.
+ * @param {string} credenciais.senha Senha de acesso.
+ *
+ * @returns {Promise<Object>} Dados retornados pela API,
+ * incluindo o token JWT e as informações do usuário.
+ *
+ * @throws {Error} Repassa erros ocorridos durante a autenticação.
+ */
 async function login(credenciais) {
   carregando.value = true
   erro.value = ''
@@ -57,7 +98,22 @@ async function login(credenciais) {
   }
 }
 
-// Realizar cadastro.
+/**
+ * Realiza o cadastro de um novo usuário.
+ *
+ * Encaminha os dados informados ao serviço de autenticação,
+ * responsável por realizar a comunicação com a API Flask.
+ *
+ * Controla os estados de carregamento e erro durante
+ * a operação.
+ *
+ * @param {Object} dados Informações necessárias para o cadastro.
+ *
+ * @returns {Promise<Object>} Resultado retornado pela API
+ * após o processamento do cadastro.
+ *
+ * @throws {Error} Repassa erros ocorridos durante o cadastro.
+ */
 async function cadastrar(dados) {
   carregando.value = true
   erro.value = ''
@@ -72,7 +128,12 @@ async function cadastrar(dados) {
   }
 }
 
-// Encerrar a sessão.
+/**
+ * Encerra a sessão atual do usuário na aplicação.
+ *
+ * Limpa os estados reativos de autenticação e remove
+ * o token JWT e os dados do usuário do sessionStorage.
+ */
 function encerrarSessao() {
   token.value = ''
   usuario.value = null
@@ -81,12 +142,23 @@ function encerrarSessao() {
   sessionStorage.removeItem('usuario')
 }
 
-// Limpar mensagem de erro.
+/**
+ * Limpa a mensagem de erro armazenada no estado de autenticação.
+ */
 function limparErro() {
   erro.value = ''
 }
-
-// Disponibilizar os recursos de autenticação.
+/**
+ * Disponibiliza os estados e métodos de autenticação
+ * para os componentes e demais partes da aplicação.
+ *
+ * Retorna as referências reativas relacionadas ao usuário,
+ * ao token JWT, ao carregamento e às mensagens de erro,
+ * além das funções de login, cadastro e encerramento de sessão.
+ *
+ * @returns {Object} Recursos necessários para gerenciar
+ * a autenticação dos usuários no TECHFIX AI.
+ */
 export function useAuth() {
   return {
     token,
