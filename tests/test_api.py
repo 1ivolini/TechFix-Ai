@@ -88,7 +88,9 @@ def test_iniciar_tentativa_com_sucesso(client):
 
     # Simula o usuário e o cenário encontrados no banco.
     cursor.fetchone.side_effect = [
-        {"id": 1},
+        {
+            "id": 1,
+        },
         {
             "id": 1,
             "titulo": "Computador sem vídeo",
@@ -100,13 +102,13 @@ def test_iniciar_tentativa_com_sucesso(client):
 
     with patch("app.get_connection", return_value=connection):
         response = client.post(
-        "/tentativas",
-        json={
-            "usuario_id": 1,
-            "cenario_id": 1,
-        },
-        headers=gerar_headers(1)
-    )
+            "/tentativas",
+            json={
+                "cenario_id": 1,
+            },
+            headers=gerar_headers(1)
+        )
+
     assert response.status_code == 201
 
     dados = response.get_json()
@@ -114,12 +116,12 @@ def test_iniciar_tentativa_com_sucesso(client):
     assert dados["mensagem"] == "Tentativa iniciada com sucesso."
     assert dados["tentativa_id"] == 25
     assert dados["usuario_id"] == 1
+    assert dados["cenario"] == "Computador sem vídeo"
     assert dados["concluida"] is False
 
     connection.commit.assert_called_once()
     cursor.close.assert_called_once()
     connection.close.assert_called_once()
-
 
 def test_iniciar_tentativa_com_dados_invalidos(client):
     response = client.post(
@@ -156,6 +158,7 @@ def test_registrar_acao_com_sucesso(client):
             "relevante": 1,
             "pontos": 5,
         },
+        None,  # Ação ainda não registrada.
     ]
 
     cursor.lastrowid = 40
@@ -173,6 +176,7 @@ def test_registrar_acao_com_sucesso(client):
 
     assert dados["mensagem"] == "Ação registrada com sucesso."
     assert dados["tentativa_id"] == 2
+    assert dados["acao_id"] == 9
     assert dados["acao"] == "Verificar o cabo de vídeo"
     assert dados["relevante"] is True
     assert dados["pontos_obtidos"] == 5
@@ -180,7 +184,6 @@ def test_registrar_acao_com_sucesso(client):
     connection.commit.assert_called_once()
     cursor.close.assert_called_once()
     connection.close.assert_called_once()
-
 
 def test_registrar_acao_de_outro_cenario(client):
     connection = MagicMock()
@@ -296,7 +299,6 @@ def test_finalizar_tentativa_com_sucesso(client):
 
     connection.cursor.return_value = cursor
 
-    # Simula a tentativa aberta, o diagnóstico e a pontuação.
     cursor.fetchone.side_effect = [
     {
         "id": 2,
@@ -304,33 +306,37 @@ def test_finalizar_tentativa_com_sucesso(client):
         "cenario_id": 1,
         "concluida": 0,
     },
-        {
-            "id": 8,
-            "descricao": "Falha na memória RAM",
-            "correto": 1,
-        },
-        {
-            "total": 5,
-        },
-    ]
+    {
+        "id": 8,
+        "descricao": "Falha na memória RAM",
+        "correto": 1,
+        "explicacao": "A memória RAM apresenta uma falha.",
+    },
+    None,           # Diagnóstico ainda não foi respondido.
+    {"total": 5},   # Pontos obtidos nas investigações.
+    {"total": 0},   # Penalidades acumuladas.
+]
 
     with patch("app.get_connection", return_value=connection):
         response = client.post(
-        "/tentativas/2/finalizar",
-        json={"diagnostico_id": 8},
-        headers=gerar_headers(1)
-    )
+            "/tentativas/2/finalizar",
+            json={"diagnostico_id": 8},
+            headers=gerar_headers(1)
+        )
 
     assert response.status_code == 200
 
     dados = response.get_json()
 
-    assert dados["mensagem"] == "Tentativa concluída com sucesso."
+    assert dados["mensagem"] == (
+        "Parabéns! Você identificou corretamente o problema."
+    )
     assert dados["tentativa_id"] == 2
     assert dados["diagnostico"] == "Falha na memória RAM"
     assert dados["diagnostico_correto"] is True
+    assert dados["penalidade"] == 0.0
     assert dados["pontuacao"] == 5.0
-    assert dados["concluida"] is True
+    assert dados["tentativa_concluida"] is True
 
     connection.commit.assert_called_once()
     cursor.close.assert_called_once()
@@ -345,10 +351,10 @@ def test_consultar_tentativa_com_sucesso(client):
     cursor.fetchone.return_value = {
         "id": 2,
         "nome_usuario": "aluno_teste",
-        "titulo": "computador sem vídeo",
         "cenario": "Computador sem vídeo",
         "diagnostico": "Falha na memória RAM",
         "diagnostico_correto": 1,
+        "explicacao_diagnostico": "A memória RAM apresenta uma falha.",
         "inicio": "2026-10-19 10:00:00",
         "fim": "2026-10-19 10:05:00",
         "pontuacao": 5.0,
@@ -359,6 +365,7 @@ def test_consultar_tentativa_com_sucesso(client):
     cursor.fetchall.side_effect = [
         [
             {
+                "acao_id": 9,
                 "descricao": "Verificar o cabo de vídeo",
                 "relevante": 1,
                 "pontos_obtidos": 5,
@@ -372,6 +379,7 @@ def test_consultar_tentativa_com_sucesso(client):
                 "solicitada_em": "2026-10-19 10:03:00",
             }
         ],
+        []  # Histórico de respostas adicionais vazio.
     ]
 
     with patch("app.get_connection", return_value=connection):
@@ -382,10 +390,6 @@ def test_consultar_tentativa_com_sucesso(client):
 
     assert response.status_code == 200
 
-    print("Status:", response.status_code)
-    print("Resposta:", response.get_json())
-
-
     dados = response.get_json()
 
     assert dados["tentativa"]["id"] == 2
@@ -395,14 +399,17 @@ def test_consultar_tentativa_com_sucesso(client):
     assert dados["tentativa"]["concluida"] is True
 
     assert len(dados["acoes_realizadas"]) == 1
+    assert dados["acoes_realizadas"][0]["acao_id"] == 9
     assert dados["acoes_realizadas"][0]["pontos_obtidos"] == 5
 
     assert len(dados["dicas_utilizadas"]) == 1
     assert dados["dicas_utilizadas"][0]["nivel"] == 1
 
+    assert dados["respostas_diagnostico"] == []
+
     cursor.close.assert_called_once()
     connection.close.assert_called_once()
-
+    
 def test_registrar_acao_sem_token(client):
     resposta = client.post(
         "/tentativas/4/acoes",
