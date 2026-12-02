@@ -35,7 +35,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Instalando dependências de requirements.txt..." -ForegroundColor Yellow
-& $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements.txt")
+& $VenvPython -m pip install -r (Join-Path $ProjectRoot "Back-end\requirements.txt")
 if ($LASTEXITCODE -ne 0) {
     throw "Falha ao instalar as dependências. Confira a mensagem acima e a conexão com a internet."
 }
