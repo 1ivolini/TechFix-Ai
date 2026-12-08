@@ -677,59 +677,193 @@
   font-size: 1.1rem;
 }
 
-/* Lista de dicas */
+
+/* ======================================
+   DICAS PROGRESSIVAS
+====================================== */
+
 .dicas-lista {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 18px 0 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 22px 0 28px;
 }
 
-/* Cartão individual da dica */
+/* Cabeçalho */
+
+.dicas-lista-cabecalho {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+}
+
+.dicas-lista-cabecalho h3 {
+    margin: 0;
+    color: #172554;
+    font-size: 17px;
+    font-weight: 800;
+}
+
+.dicas-lista-cabecalho p {
+    margin: 5px 0 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.dicas-contador {
+    padding: 7px 13px;
+    color: #1d4ed8;
+    background: #dbeafe;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* Progresso das dicas */
+
+.dicas-progresso {
+    height: 7px;
+    overflow: hidden;
+    background: #e2e8f0;
+    border-radius: 20px;
+}
+
+.dicas-progresso span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #2563eb, #38bdf8);
+    border-radius: inherit;
+    transition: width .3s ease;
+}
+
+/* Organização dos cards */
+
+.dicas-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+/* Card individual */
+
 .dica-card {
-  padding: 18px 22px;
-  background: linear-gradient(110deg, #fff7d6, #fffdf2);
-  border: 1px solid #f1cd69;
-  border-left: 6px solid #e6a817;
-  border-radius: 11px;
-  box-shadow: 0 3px 9px rgba(180, 130, 20, 0.12);
-  transition: box-shadow 0.2s ease;
+    min-width: 0;
+    padding: 19px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #2563eb;
+    border-radius: 13px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .04);
+    transition: transform .2s, box-shadow .2s;
 }
 
 .dica-card:hover {
-  box-shadow: 0 5px 13px rgba(180, 130, 20, 0.18);
+    transform: translateY(-2px);
+    box-shadow: 0 7px 18px rgba(15, 23, 42, .08);
+}
+
+/* Identificação do nível */
+
+.dica-cabecalho,
+.dica-identificacao {
+    display: flex;
+    align-items: center;
 }
 
 .dica-cabecalho {
-  margin-bottom: 10px;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
 }
 
-.dica-cabecalho strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 11px;
-  color: #80500b;
-  background: #ffedaa;
-  border: 1px solid #f3d477;
-  border-radius: 6px;
-  font-size: 0.9rem;
+.dica-identificacao {
+    gap: 11px;
 }
+
+.dica-icone {
+    display: grid;
+    place-items: center;
+    width: 39px;
+    height: 39px;
+    flex-shrink: 0;
+    background: #eff6ff;
+    border-radius: 10px;
+    font-size: 19px;
+}
+
+.dica-identificacao strong,
+.dica-tipo {
+    display: block;
+}
+
+.dica-identificacao strong {
+    color: #172554;
+    font-size: 14px;
+}
+
+.dica-tipo {
+    margin-top: 3px;
+    color: #64748b;
+    font-size: 11px;
+}
+
+.dica-status {
+    padding: 5px 8px;
+    color: #166534;
+    background: #dcfce7;
+    border-radius: 20px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .4px;
+}
+
+/* Texto da orientação */
 
 .dica-card p {
-  margin: 0;
-  color: #63430d;
-  font-size: 0.95rem;
-  line-height: 1.6;
+    margin: 0;
+    color: #334155;
+    font-size: 14px;
+    line-height: 1.7;
 }
 
-/* Ajustes para telas menores */
+/* Identidade visual por nível */
+
+.dica-nivel-1 {
+    border-left-color: #2563eb;
+}
+
+.dica-nivel-2 {
+    border-left-color: #0891b2;
+}
+
+.dica-nivel-3 {
+    border-left-color: #7c3aed;
+}
+
+.dica-nivel-4 {
+    border-left-color: #d97706;
+}
+
+/* Responsividade */
+
+@media (max-width: 768px) {
+    .dicas-cards {
+        grid-template-columns: 1fr;
+    }
+}
+
 @media (max-width: 600px) {
-  .investigacao-ajuda {
-    align-items: stretch;
-    flex-direction: column;
-    padding: 17px;
-  }
+    .dicas-lista-cabecalho {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .dica-card {
+        padding: 16px;
+    }
+}
 
   .botao-dica {
     width: 100%;
@@ -738,7 +872,7 @@
   .dica-card {
     padding: 16px;
   }
-}
+
 
 /* Título da investigação */
 .investigacao-titulo {
@@ -924,4 +1058,528 @@
   .investigacao-titulo {
     margin-top: 30px;
   }
+}
+/* ======================================
+   REFINAMENTO VISUAL DA SIMULAÇÃO
+====================================== */
+
+/* Fundo principal */
+
+.simulacao-pagina {
+    min-height: 100vh;
+    background: #f5f7fc;
+}
+
+/* Centralização do conteúdo */
+
+.caso-apresentacao,
+.investigacao-secao,
+.diagnostico-secao,
+.feedback-diagnostico,
+.historico-secao,
+.estado-pagina {
+    width: min(1560px, calc(100% - 48px));
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* Apresentação do cenário */
+
+.caso-apresentacao {
+    margin-top: 26px;
+    padding: clamp(22px, 2.5vw, 36px);
+    gap: clamp(24px, 3vw, 42px);
+    border-radius: 18px;
+    box-shadow: 0 5px 20px rgba(30, 64, 175, 0.04);
+}
+
+.caso-imagem {
+    border-radius: 14px;
+}
+
+.caso-imagem img {
+    max-height: 440px;
+}
+
+/* Investigação */
+
+.investigacao-secao {
+    margin-top: 42px;
+}
+
+.investigacao-titulo {
+    margin: 0 0 22px;
+}
+
+.investigacao-lista {
+    gap: 16px;
+}
+
+.investigacao-card,
+.diagnostico-card {
+    padding: 22px;
+    border-color: #e2e8f0;
+    border-radius: 15px;
+    box-shadow: 0 4px 14px rgba(30, 64, 175, 0.04);
+}
+
+.investigacao-card {
+    min-height: 100px;
+}
+
+.investigacao-card:hover,
+.diagnostico-card:hover {
+    box-shadow: 0 7px 18px rgba(37, 99, 235, 0.09);
+}
+
+.investigacao-texto h3,
+.diagnostico-texto h3 {
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+/* Área de dicas */
+
+.investigacao-ajuda {
+    margin: 0 0 22px;
+    padding: 20px 24px;
+    border-radius: 14px;
+}
+
+/* Resultado da investigação */
+
+.resultado-acao {
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+    border-radius: 14px;
+}
+
+/* Diagnóstico */
+
+.diagnostico-secao {
+    margin-top: 40px;
+}
+
+.diagnostico-lista {
+    gap: 16px;
+}
+
+.diagnostico-card {
+    min-height: 140px;
+    gap: 18px;
+}
+
+.botao-diagnostico {
+    min-height: 43px;
+}
+
+/* Feedback */
+
+.feedback-diagnostico {
+    max-width: 1000px;
+    margin-top: 30px;
+    padding: 25px 28px;
+    border-radius: 15px;
+}
+
+/* Histórico */
+
+.historico-secao {
+    margin-top: 40px;
+    margin-bottom: 48px;
+}
+
+.historico-lista {
+    gap: 12px;
+}
+
+.historico-item {
+    padding: 17px 20px;
+    border-radius: 12px;
+}
+
+/* Responsividade */
+
+@media (max-width: 768px) {
+
+    .caso-apresentacao,
+    .investigacao-secao,
+    .diagnostico-secao,
+    .feedback-diagnostico,
+    .historico-secao,
+    .estado-pagina {
+        width: calc(100% - 28px);
+    }
+
+    .caso-imagem img {
+        max-height: none;
+    }
+
+    .investigacao-card,
+    .diagnostico-card {
+        padding: 17px;
+    }
+
+    .investigacao-ajuda {
+        padding: 17px;
+    }
+
+    .feedback-diagnostico {
+        padding: 19px;
+    }
+}
+/* STATUS DAS INVESTIGAÇÕES */
+
+.investigacao-card {
+    transition: background-color .25s, border-color .25s;
+}
+
+.investigacao-card-realizada {
+    background-color: #f2faf5;
+    border-color: #a7dfbd;
+}
+
+.investigacao-card-finalizada:not(.investigacao-card-realizada) {
+    background-color: #f1f3f7;
+    opacity: .8;
+}
+
+.investigacao-status {
+    width: fit-content;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.status-realizada {
+    color: #16804a;
+    background-color: #dcfce7;
+}
+
+.status-finalizada {
+    color: #64748b;
+    background-color: #e2e8f0;
+}
+/* MENSAGEM DE NAVEGAÇÃO */
+
+.mensagem-navegacao {
+    width: min(1560px, calc(100% - 48px));
+    margin: 14px auto 0;
+    padding: 14px 20px;
+
+    background: #eaf2ff;
+    color: #1e40af;
+
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid #2563eb;
+    border-radius: 10px;
+
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+@media (max-width: 768px) {
+    .mensagem-navegacao {
+        width: calc(100% - 28px);
+        padding: 12px 15px;
+    }
+}
+
+/* ======================================
+   MODAL DE CONCLUSÃO DO DESAFIO
+====================================== */
+
+.modal-conclusao-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+
+    display: grid;
+    place-items: center;
+    padding: 20px;
+
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(5px);
+}
+
+.modal-conclusao {
+    position: relative;
+    width: min(540px, 100%);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+
+    padding: 36px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 22px;
+
+    text-align: center;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.25);
+
+    animation: modalEntrada 0.3s ease;
+}
+
+@keyframes modalEntrada {
+    from {
+        opacity: 0;
+        transform: translateY(20px) scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Fechar modal */
+
+.modal-conclusao-fechar {
+    position: absolute;
+    top: 16px;
+    right: 18px;
+
+    width: 34px;
+    height: 34px;
+
+    color: #64748b;
+    background: #f1f5f9;
+    border: none;
+    border-radius: 50%;
+
+    font-size: 23px;
+    cursor: pointer;
+}
+
+.modal-conclusao-fechar:hover {
+    background: #e2e8f0;
+    color: #1e293b;
+}
+
+/* Ícone de sucesso */
+
+.modal-conclusao-icone {
+    display: grid;
+    place-items: center;
+
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 18px;
+
+    color: #15803d;
+    background: #dcfce7;
+    border: 5px solid #f0fdf4;
+    border-radius: 50%;
+
+    font-size: 38px;
+    font-weight: 800;
+}
+
+/* Título e descrição */
+
+.modal-conclusao-etiqueta {
+    color: #15803d;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
+.modal-conclusao h2 {
+    margin: 10px 0;
+    color: #172554;
+    font-size: 27px;
+    font-weight: 800;
+}
+
+.modal-conclusao-descricao {
+    margin-bottom: 24px;
+    color: #64748b;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+/* Diagnóstico */
+
+.modal-conclusao-diagnostico {
+    padding: 18px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    text-align: left;
+}
+
+.modal-conclusao-diagnostico span {
+    display: block;
+    margin-bottom: 8px;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.modal-conclusao-diagnostico strong {
+    display: block;
+    color: #1e40af;
+    font-size: 16px;
+}
+
+.modal-conclusao-diagnostico p {
+    margin: 10px 0 0;
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+/* Pontuação */
+
+.modal-conclusao-pontuacao {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+
+    margin-top: 16px;
+    padding: 17px;
+
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 13px;
+
+    text-align: left;
+}
+
+.modal-conclusao-pontuacao span {
+    color: #166534;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.modal-conclusao-pontuacao strong {
+    color: #15803d;
+    font-size: 21px;
+    white-space: nowrap;
+}
+
+/* Botões */
+
+.modal-conclusao-acoes {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.modal-botao-principal,
+.modal-botao-secundario {
+    min-height: 46px;
+    padding: 11px 17px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.modal-botao-principal {
+    flex: 1;
+    color: #ffffff;
+    background: #2563eb;
+    border: 1px solid #2563eb;
+}
+
+.modal-botao-principal:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.modal-botao-principal:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.modal-botao-secundario {
+    color: #334155;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+}
+
+.modal-botao-secundario:hover {
+    background: #f1f5f9;
+}
+
+/* Mensagens auxiliares */
+
+.modal-conclusao-erro {
+    margin-top: 12px;
+    color: #b91c1c;
+    font-size: 13px;
+}
+
+.modal-conclusao-nota {
+    margin: 18px 0 0;
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+/* Responsividade */
+
+@media (max-width: 600px) {
+    .modal-conclusao {
+        padding: 28px 20px;
+        border-radius: 17px;
+    }
+
+    .modal-conclusao h2 {
+        font-size: 23px;
+    }
+
+    .modal-conclusao-pontuacao {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .modal-conclusao-acoes {
+        flex-direction: column-reverse;
+    }
+
+    .modal-botao-principal,
+    .modal-botao-secundario {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .modal-conclusao {
+        animation: none;
+    }
+}
+/* Ajuste da área de solicitação de dicas */
+
+.investigacao-ajuda {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.investigacao-ajuda-texto {
+    flex: 1;
+    min-width: 0;
+}
+
+.botao-dica {
+    flex: 0 0 auto;
+    width: fit-content;
+    min-width: 190px;
+}
+
+@media (max-width: 600px) {
+    .investigacao-ajuda {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .botao-dica {
+        width: 100%;
+    }
 }

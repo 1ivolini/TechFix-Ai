@@ -87,6 +87,8 @@ const {
  */
 const carregandoProximoCaso = ref(false)
 const mensagemNavegacao = ref('')
+// Controlar a exibição do modal de conclusão.
+const mostrarModalConclusao = ref(false)
 // Verificar se existe um caso anterior no histórico.
 const temCasoAnterior = ref(false)
 // Dados do cenário.
@@ -148,6 +150,13 @@ const totalCenarios = computed(() => {
 const progressoCaso = computed(() => {
   return Math.round(
     (numeroCasoAtual.value / totalCenarios.value) * 100
+  )
+})
+// Verificar se o aluno está no último estudo de caso.
+const ultimoCasoAtual = computed(() => {
+  return (
+    indiceCasoAtual.value >= 0 &&
+    indiceCasoAtual.value >= totalCenarios.value - 1
   )
 })
 // Estados da consulta.
@@ -326,6 +335,17 @@ async function solicitarProximaDica() {
     console.error('Erro ao solicitar dica:', error)
   }
 }
+// Identificar o tipo de orientação de cada nível de dica.
+function nomeNivelDica(nivel) {
+  const niveis = {
+    1: 'Geral',
+    2: 'Direcionada',
+    3: 'Específica',
+    4: 'Evidente'
+  }
+
+  return niveis[Number(nivel)] || 'Orientação'
+}
 /**
  * Envia a alternativa de diagnóstico escolhida pelo aluno
  * para avaliação.
@@ -368,13 +388,9 @@ async function responderDiagnostico(diagnostico) {
 
     // Se o diagnóstico estiver correto, concluir o desafio.
     if (resultado.tentativa_concluida) {
-      const ultimoCaso =
-        indiceCasoAtual.value >= totalCenarios.value - 1
-
-      mensagemNavegacao.value = ultimoCaso
-        ? 'Parabéns! Você concluiu todos os estudos de caso!'
-        : 'Diagnóstico correto! Seu desafio foi concluído. Clique em "Próximo caso" quando estiver pronto.'
-    }
+  mensagemNavegacao.value = ''
+  mostrarModalConclusao.value = true
+}
 
   } catch (error) {
     console.error('Erro ao avaliar diagnóstico:', error)
@@ -388,6 +404,10 @@ async function responderDiagnostico(diagnostico) {
  * identificar se o botão de retorno ao caso anterior
  * poderá ser disponibilizado.
  */
+// Fechar o modal de conclusão e permitir revisar o resultado.
+function fecharModalConclusao() {
+  mostrarModalConclusao.value = false
+}
 function atualizarDisponibilidadeCasoAnterior() {
   const rotaAnterior = router.options.history.state.back
 
@@ -410,9 +430,15 @@ function atualizarDisponibilidadeCasoAnterior() {
  * @returns {Promise<void>} Finaliza após a restauração
  * dos dados da tentativa.
  */
+// Recuperar os dados da tentativa atual.
 async function restaurarTentativaAtual() {
   try {
-    await restaurarTentativa(tentativaId.value)
+    const dados = await restaurarTentativa(tentativaId.value)
+
+    // Reabrir o resumo caso a tentativa já esteja concluída.
+    mostrarModalConclusao.value = Boolean(
+      dados?.tentativa?.concluida
+    )
 
   } catch (error) {
     console.error(
@@ -421,7 +447,6 @@ async function restaurarTentativaAtual() {
     )
   }
 }
-
 /**
  * Retorna ao estudo de caso visitado anteriormente.
  *
@@ -465,7 +490,7 @@ watch(
   async () => {
 
   
-
+    mostrarModalConclusao.value = false
     // Limpar os resultados da tela.
     resultadoAcao.value = null
     erroAcao.value = ''
@@ -837,29 +862,87 @@ async function irParaProximoCaso() {
   {{ erroDica }}
 </div>
 
-<!-- Dicas recebidas -->
+<!-- Histórico de dicas progressivas -->
 <div
   v-if="dicasSolicitadas.length"
   class="dicas-lista"
   aria-live="polite"
 >
 
-  <article
-    v-for="dica in dicasSolicitadas"
-    :key="dica.nivel"
-    class="dica-card"
-  >
+  <!-- Cabeçalho e progresso das orientações -->
+  <div class="dicas-lista-cabecalho">
 
-    <div class="dica-cabecalho">
-      <strong>💡 Dica {{ dica.nivel }}</strong>
+    <div>
+      <h3>Suas orientações</h3>
+
+      <p>
+        Utilize as pistas para avançar na investigação.
+      </p>
     </div>
 
-    <p>{{ dica.texto }}</p>
+    <span class="dicas-contador">
+      {{ dicasSolicitadas.length }} / 4 dicas
+    </span>
 
-  </article>
+  </div>
+
+  <!-- Barra de progresso -->
+  <div
+    class="dicas-progresso"
+    role="progressbar"
+    :aria-valuenow="dicasSolicitadas.length"
+    aria-valuemin="0"
+    aria-valuemax="4"
+    aria-label="Progresso das dicas liberadas"
+  >
+    <span
+      :style="{
+        width: `${(dicasSolicitadas.length / 4) * 100}%`
+      }"
+    ></span>
+  </div>
+
+  <!-- Cards individuais das dicas -->
+  <div class="dicas-cards">
+
+    <article
+      v-for="dica in dicasSolicitadas"
+      :key="dica.nivel"
+      class="dica-card"
+      :class="`dica-nivel-${dica.nivel}`"
+    >
+
+      <div class="dica-cabecalho">
+
+        <div class="dica-identificacao">
+
+          <span class="dica-icone" aria-hidden="true">
+            💡
+          </span>
+
+          <div>
+            <strong>Dica {{ dica.nivel }}</strong>
+
+            <span class="dica-tipo">
+              Orientação {{ nomeNivelDica(dica.nivel) }}
+            </span>
+          </div>
+
+        </div>
+
+        <span class="dica-status">
+          RECEBIDA
+        </span>
+
+      </div>
+
+      <p>{{ dica.texto }}</p>
+
+    </article>
+
+  </div>
 
 </div>
-
 
           <div
             v-if="acoes.length"
@@ -874,6 +957,21 @@ async function irParaProximoCaso() {
 
               <div class="investigacao-texto">
                 <h3>{{ acao.descricao }}</h3>
+                <span
+  v-if="acoesRegistradas.some(
+    registro => Number(registro.acao_id) === Number(acao.id)
+  )"
+  class="investigacao-status status-realizada"
+>
+  ✓ Investigação realizada
+</span>
+
+<span
+  v-else-if="tentativa?.concluida"
+  class="investigacao-status status-finalizada"
+>
+  Desafio encerrado
+</span>
               </div>
 
               <button
@@ -1019,20 +1117,23 @@ async function irParaProximoCaso() {
   as penalidades aplicadas e a pontuação atualizada.
 -->
 <div
-  v-if="resultadoDiagnostico"
+  v-if="
+  resultadoDiagnostico &&
+  (!resultadoDiagnostico.tentativa_concluida || !mostrarModalConclusao)
+"
   class="feedback-diagnostico"
   :class="resultadoDiagnostico.diagnostico_correto
     ? 'feedback-correto'
     : 'feedback-incorreto'"
   aria-live="polite"
 >
-  <h3>
-    {{
-      resultadoDiagnostico.diagnostico_correto
-        ? 'Parabéns! Diagnóstico correto!'
-        : 'Não foi dessa vez! Tente novamente.'
-    }}
-  </h3>
+  <p v-if="resultadoDiagnostico.tentativa_concluida">
+  {{
+    ultimoCasoAtual
+      ? 'Você concluiu todos os estudos de caso!'
+      : 'Seu desafio foi concluído. Você pode avançar para o próximo caso quando estiver pronto.'
+  }}
+</p>
 
   <p>
     <strong>Diagnóstico escolhido:</strong>
@@ -1108,6 +1209,128 @@ async function irParaProximoCaso() {
 
    
     </div>
+
+<!-- Modal de conclusão do estudo de caso -->
+<div
+  v-if="mostrarModalConclusao && resultadoDiagnostico?.tentativa_concluida"
+  class="modal-conclusao-overlay"
+>
+  <section
+    class="modal-conclusao"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="titulo-modal-conclusao"
+    aria-describedby="descricao-modal-conclusao"
+  >
+
+    <!-- Botão para fechar -->
+    <button
+      type="button"
+      class="modal-conclusao-fechar"
+      aria-label="Fechar resultado"
+      @click="fecharModalConclusao"
+    >
+      ×
+    </button>
+
+    <!-- Ícone de conclusão -->
+    <div class="modal-conclusao-icone">
+      ✓
+    </div>
+
+    <span class="modal-conclusao-etiqueta">
+      DESAFIO CONCLUÍDO
+    </span>
+
+    <h2 id="titulo-modal-conclusao">
+      Parabéns! Você conseguiu!
+    </h2>
+
+    <p
+      id="descricao-modal-conclusao"
+      class="modal-conclusao-descricao"
+    >
+      {{
+        ultimoCasoAtual
+          ? 'Você concluiu todos os estudos de caso do TECHFIX AI!'
+          : 'Você identificou corretamente o problema. Está pronto para o próximo desafio?'
+      }}
+    </p>
+
+    <!-- Diagnóstico correto -->
+    <div class="modal-conclusao-diagnostico">
+      <span>DIAGNÓSTICO IDENTIFICADO</span>
+
+      <strong>
+        {{ resultadoDiagnostico.diagnostico }}
+      </strong>
+
+      <p>
+        {{ resultadoDiagnostico.explicacao }}
+      </p>
+    </div>
+
+    <!-- Pontuação -->
+    <div class="modal-conclusao-pontuacao">
+      <span>Pontuação conquistada neste caso</span>
+
+      <strong>
+        {{ resultadoDiagnostico.pontuacao }} pontos
+      </strong>
+    </div>
+
+    <!-- Erro durante a navegação -->
+    <p
+      v-if="mensagemNavegacao"
+      class="modal-conclusao-erro"
+      role="alert"
+    >
+      {{ mensagemNavegacao }}
+    </p>
+
+    <!-- Ações -->
+    <div class="modal-conclusao-acoes">
+
+      <button
+        type="button"
+        class="modal-botao-secundario"
+        @click="fecharModalConclusao"
+      >
+        Revisar resultado
+      </button>
+
+      <button
+        v-if="!ultimoCasoAtual"
+        type="button"
+        class="modal-botao-principal"
+        :disabled="carregandoProximoCaso"
+        @click="irParaProximoCaso"
+      >
+        {{
+          carregandoProximoCaso
+            ? 'Abrindo próximo caso...'
+            : 'Próximo caso →'
+        }}
+      </button>
+
+      <button
+        v-else
+        type="button"
+        class="modal-botao-principal"
+        @click="fecharModalConclusao"
+      >
+        Concluir jornada
+      </button>
+
+    </div>
+
+    <p class="modal-conclusao-nota">
+      Seu resultado foi registrado com sucesso.
+    </p>
+
+  </section>
+</div>
+
 
   </main>
 </template>
