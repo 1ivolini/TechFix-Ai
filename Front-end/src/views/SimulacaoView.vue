@@ -60,10 +60,12 @@ const cenarioId = computed(() => route.params.cenarioId)
 const {
   tentativa,
   iniciarTentativa,
+  buscarTentativaPorCenario,
   restaurarTentativa,
   registrarAcao,
   registrandoAcao,
   acoesRegistradas,
+  respostasDiagnostico,
 
   solicitarDica,
   dicasSolicitadas,
@@ -147,9 +149,38 @@ const totalCenarios = computed(() => {
  *
  * @returns {number} Percentual de progresso arredondado.
  */
+// Porcentagem da posição na sequência.
 const progressoCaso = computed(() => {
   return Math.round(
     (numeroCasoAtual.value / totalCenarios.value) * 100
+  )
+})
+
+// Somar os pontos conquistados nas investigações.
+const pontosInvestigacoes = computed(() => {
+  return acoesRegistradas.value.reduce(
+    (total, registro) => {
+      return total + Number(registro.pontos_obtidos || 0)
+    },
+    0
+  )
+})
+
+// Somar todas as penalidades das respostas incorretas.
+const penalidadesAcumuladas = computed(() => {
+  return respostasDiagnostico.value.reduce(
+    (total, resposta) => {
+      return total + Number(resposta.penalidade || 0)
+    },
+    0
+  )
+})
+
+// Calcular a pontuação atual da tentativa.
+const pontuacaoAtual = computed(() => {
+  return Math.max(
+    0,
+    pontosInvestigacoes.value - penalidadesAcumuladas.value
   )
 })
 // Verificar se o aluno está no último estudo de caso.
@@ -540,8 +571,6 @@ async function irParaProximoCaso() {
     return
   }
 
-  
-
   carregandoProximoCaso.value = true
   mensagemNavegacao.value = ''
 
@@ -573,16 +602,31 @@ async function irParaProximoCaso() {
       return
     }
 
-    // Criar uma nova tentativa para o próximo caso.
-    const novaTentativa = await iniciarTentativa(
+    // Verificar se já existe uma tentativa para o próximo cenário.
+    const consulta = await buscarTentativaPorCenario(
       proximoCenario.id
     )
+
+    let tentativaId
+
+    if (consulta.tentativa) {
+      // Recuperar a tentativa existente.
+      tentativaId = consulta.tentativa.id
+
+    } else {
+      // Criar uma nova somente se não existir outra.
+      const novaTentativa = await iniciarTentativa(
+        proximoCenario.id
+      )
+
+      tentativaId = novaTentativa.tentativa_id
+    }
 
     // Abrir o próximo estudo de caso.
     await router.push({
       name: 'simulacao',
       params: {
-        tentativaId: novaTentativa.tentativa_id,
+        tentativaId: tentativaId,
         cenarioId: proximoCenario.id
       }
     })
@@ -600,7 +644,6 @@ async function irParaProximoCaso() {
     carregandoProximoCaso.value = false
   }
 }
-
 
 </script>
 
@@ -793,7 +836,88 @@ async function irParaProximoCaso() {
           </div>
 
         </section>
+        <!-- Painel de desempenho da tentativa -->
+<section
+  class="painel-desempenho"
+  aria-label="Desempenho da tentativa atual"
+>
 
+  <div class="painel-desempenho-cabecalho">
+    <div>
+      <h2>Seu desempenho</h2>
+      <p>Acompanhe sua evolução durante este desafio.</p>
+    </div>
+
+    <span class="desempenho-status">
+      {{ tentativa?.concluida ? 'Desafio concluído' : 'Em andamento' }}
+    </span>
+  </div>
+
+  <div class="desempenho-lista">
+
+    <!-- Pontuação atual -->
+    <article class="desempenho-card desempenho-total">
+      <span class="desempenho-icone">🏆</span>
+
+      <div>
+        <span class="desempenho-label">
+          Pontuação atual
+        </span>
+
+        <strong>
+          {{ pontuacaoAtual }} pts
+        </strong>
+      </div>
+    </article>
+
+    <!-- Pontos das investigações -->
+    <article class="desempenho-card desempenho-investigacoes">
+      <span class="desempenho-icone">🔎</span>
+
+      <div>
+        <span class="desempenho-label">
+          Pontos das investigações
+        </span>
+
+        <strong>
+          +{{ pontosInvestigacoes }} pts
+        </strong>
+      </div>
+    </article>
+
+    <!-- Penalidades -->
+    <article class="desempenho-card desempenho-penalidades">
+      <span class="desempenho-icone">⚠️</span>
+
+      <div>
+        <span class="desempenho-label">
+          Penalidades
+        </span>
+
+        <strong>
+          {{ penalidadesAcumuladas > 0 ? '-' : '' }}{{ penalidadesAcumuladas }} pts
+        </strong>
+      </div>
+    </article>
+
+    <!-- Dicas utilizadas -->
+    <article class="desempenho-card desempenho-dicas">
+      <span class="desempenho-icone">💡</span>
+
+      <div>
+        <span class="desempenho-label">
+          Dicas utilizadas
+        </span>
+
+        <strong>
+          {{ dicasSolicitadas.length }} / 4
+        </strong>
+      </div>
+    </article>
+
+  </div>
+
+</section>
       <!--
   Seção de investigação:
   disponibiliza as ações que o aluno pode executar
@@ -1020,33 +1144,74 @@ async function irParaProximoCaso() {
           </div>
 
           <!-- Resultado da investigação -->
-          <div
-            v-if="resultadoAcao"
-            class="resultado-acao"
-            role="status"
-          >
+          <!-- Feedback da investigação -->
+<div
+  v-if="resultadoAcao"
+  class="resultado-acao"
+  :class="resultadoAcao.relevante
+    ? 'resultado-acao-relevante'
+    : 'resultado-acao-neutra'"
+  role="status"
+  aria-live="polite"
+>
 
-            <h3>O que você descobriu?</h3>
+  <!-- Cabeçalho do resultado -->
+  <div class="resultado-cabecalho">
 
-            <p>{{ resultadoAcao.resultado }}</p>
+    <div class="resultado-icone">
+      {{
+        resultadoAcao.relevante ? '✓' : '!'
+      }}
+    </div>
 
-            <p>
-              {{
-                resultadoAcao.relevante
-                  ? 'Essa investigação trouxe uma pista importante!'
-                  : 'Essa investigação não ajudou diretamente a identificar o problema. Continue tentando!'
-              }}
-            </p>
+    <div>
+      <span class="resultado-etiqueta">
+        {{
+          resultadoAcao.relevante
+            ? 'PISTA RELEVANTE'
+            : 'INVESTIGAÇÃO COMPLEMENTAR'
+        }}
+      </span>
 
-            <div class="resultado-pontos">
-              <span>Pontos conquistados</span>
+      <h3>
+        {{
+          resultadoAcao.relevante
+            ? 'Boa descoberta!'
+            : 'Investigação realizada'
+        }}
+      </h3>
+    </div>
 
-              <strong>
-                +{{ resultadoAcao.pontos_obtidos }} pontos
-              </strong>
-            </div>
+  </div>
 
-          </div>
+ 
+  <div class="resultado-descricao">
+    <span>O que você descobriu?</span>
+
+    <p>{{ resultadoAcao.resultado }}</p>
+  </div>
+
+ 
+  <p class="resultado-mensagem">
+    {{
+      resultadoAcao.relevante
+        ? 'Essa investigação trouxe uma pista importante para identificar o problema!'
+        : 'Essa investigação não ajudou diretamente a identificar o problema. Continue analisando as possibilidades!'
+    }}
+  </p>
+
+
+  <div class="resultado-pontos">
+
+    <span>Pontos conquistados</span>
+
+    <strong>
+      +{{ resultadoAcao.pontos_obtidos }} pontos
+    </strong>
+
+  </div>
+
+</div>
 
         </section>
 

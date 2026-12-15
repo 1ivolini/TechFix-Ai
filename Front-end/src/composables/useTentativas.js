@@ -22,6 +22,7 @@ import { useAuth } from './useAuth.js'
 import {
   iniciarTentativa as iniciarTentativaApi,
   consultarTentativa as consultarTentativaApi,
+  buscarTentativaPorCenario as buscarTentativaPorCenarioApi,
   registrarAcao as registrarAcaoApi,
   solicitarDica as solicitarDicaApi,
   finalizarTentativa as finalizarTentativaApi
@@ -69,6 +70,8 @@ export function useTentativas() {
 
   // Controle dos diagnósticos.
   const diagnosticosRespondidos = ref([])
+  // Histórico das respostas e penalidades de diagnóstico.
+const respostasDiagnostico = ref([])
   const resultadoDiagnostico = ref(null)
   const avaliandoDiagnostico = ref(false)
   const erroDiagnostico = ref('')
@@ -113,6 +116,7 @@ export function useTentativas() {
     acoesRegistradas.value = []
     dicasSolicitadas.value = []
     diagnosticosRespondidos.value = []
+    respostasDiagnostico.value = []
     resultadoDiagnostico.value = null
     erroDica.value = ''
     erroDiagnostico.value = ''
@@ -138,7 +142,42 @@ export function useTentativas() {
       carregando.value = false
     }
   }
+/**
+ * Busca a tentativa mais recente do usuário em determinado cenário.
+ *
+ * Consulta a API para verificar se existe uma tentativa anterior.
+ * Não altera os estados da atividade atual.
+ *
+ * @param {number|string} cenarioId Identificador do cenário.
+ *
+ * @returns {Promise<Object>} Dados da tentativa encontrada
+ * ou null quando não existir uma tentativa anterior.
+ *
+ * @throws {Error} Caso ocorra uma falha na autenticação
+ * ou na consulta.
+ */
+async function buscarTentativaPorCenario(cenarioId) {
+  erro.value = ''
+  carregando.value = true
 
+  try {
+    verificarAutenticacao()
+
+    const resultado = await buscarTentativaPorCenarioApi(
+      cenarioId,
+      token.value
+    )
+
+    return resultado
+
+  } catch (error) {
+    erro.value = error.message
+    throw error
+
+  } finally {
+    carregando.value = false
+  }
+}
 /**
  * Recupera os dados de uma tentativa existente.
  *
@@ -157,17 +196,20 @@ export function useTentativas() {
  * @throws {Error} Caso ocorra uma falha na autenticação
  * ou na recuperação dos dados.
  */
-  async function restaurarTentativa(tentativaId) {
-    erro.value = ''
-    erroDica.value = ''
-    erroDiagnostico.value = ''
-    tentativa.value = null
-    acoesRegistradas.value = []
-    dicasSolicitadas.value = []
-    diagnosticosRespondidos.value = []
-    resultadoDiagnostico.value = null
-    verificarAutenticacao()
-    carregando.value = true
+ async function restaurarTentativa(tentativaId) {
+  erro.value = ''
+  erroDica.value = ''
+  erroDiagnostico.value = ''
+
+  tentativa.value = null
+  acoesRegistradas.value = []
+  dicasSolicitadas.value = []
+  diagnosticosRespondidos.value = []
+  respostasDiagnostico.value = []
+  resultadoDiagnostico.value = null
+
+  verificarAutenticacao()
+  carregando.value = true
 
     try {
       const resultado = await consultarTentativaApi(
@@ -192,6 +234,8 @@ export function useTentativas() {
       )
 
       const respostas = resultado.respostas_diagnostico || []
+      // Restaurar o histórico completo das respostas.
+respostasDiagnostico.value = respostas
 
       diagnosticosRespondidos.value = respostas.map(
         resposta => Number(resposta.diagnostico_id)
@@ -340,10 +384,18 @@ export function useTentativas() {
         diagnosticoId,
         token.value
       )
+      // Atualizar a lista de alternativas já respondidas.
+if (!diagnosticosRespondidos.value.includes(Number(diagnosticoId))) {
+  diagnosticosRespondidos.value.push(Number(diagnosticoId))
+}
 
-      diagnosticosRespondidos.value.push(
-        Number(diagnosticoId)
-      )
+      // Registrar a resposta e sua penalidade no histórico local.
+respostasDiagnostico.value.push({
+  diagnostico_id: Number(diagnosticoId),
+  diagnostico: resultado.diagnostico,
+  correto: Boolean(resultado.diagnostico_correto),
+  penalidade: Number(resultado.penalidade) || 0
+})
 
       resultadoDiagnostico.value = resultado
 
@@ -365,7 +417,7 @@ export function useTentativas() {
     }
   }
 
-  return {
+ return {
     tentativa,
     acoesRegistradas,
     carregando,
@@ -377,14 +429,16 @@ export function useTentativas() {
     erroDica,
 
     diagnosticosRespondidos,
+    respostasDiagnostico,
     resultadoDiagnostico,
     avaliandoDiagnostico,
     erroDiagnostico,
 
     iniciarTentativa,
+    buscarTentativaPorCenario,
     restaurarTentativa,
     registrarAcao,
     solicitarDica,
     avaliarDiagnostico
-  }
+}
 }

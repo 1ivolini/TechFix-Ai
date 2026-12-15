@@ -820,7 +820,127 @@ def iniciar_tentativa():
 
         connection.close()
 
+# -----------------------------------------------------------------------------
+# Consultar última tentativa de um cenário
+# -----------------------------------------------------------------------------
 
+@app.route(
+    "/cenarios/<int:cenario_id>/tentativa",
+    methods=["GET"],
+)
+@jwt_required()
+def consultar_ultima_tentativa_cenario(cenario_id):
+    """
+    Consulta a tentativa mais recente do usuário em determinado cenário.
+
+    Verifica se o usuário autenticado já iniciou uma atividade
+    relacionada ao cenário informado.
+
+    Parâmetros:
+        cenario_id (int): Identificador do cenário.
+
+    Returns:
+        Response: Identificador e estado da última tentativa encontrada.
+        Caso não exista tentativa, retorna null.
+
+    Códigos HTTP:
+        200: Consulta realizada com sucesso.
+        401: Token JWT ausente ou inválido.
+        404: Cenário não encontrado ou inativo.
+        500: Erro de conexão ou consulta ao banco.
+    """
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco.",
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # Verificar se o cenário existe e está ativo.
+        cursor.execute(
+            """
+            SELECT id
+            FROM cenario
+            WHERE id = %s AND ativo = TRUE
+            """,
+            (cenario_id,),
+        )
+
+        if cursor.fetchone() is None:
+            return jsonify({
+                "erro": "Cenário não encontrado ou inativo.",
+            }), 404
+
+        # Consultar a tentativa mais recente do usuário.
+        cursor.execute(
+    """
+    SELECT
+        t.id,
+        t.cenario_id,
+        t.concluida
+    FROM tentativa AS t
+    WHERE t.usuario_id = %s
+      AND t.cenario_id = %s
+
+    ORDER BY
+        CASE
+            WHEN t.concluida = TRUE
+              OR EXISTS (
+                  SELECT 1
+                  FROM acao_tentativa AS at
+                  WHERE at.tentativa_id = t.id
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM dica_tentativa AS dt
+                  WHERE dt.tentativa_id = t.id
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM resposta_diagnostico AS rd
+                  WHERE rd.tentativa_id = t.id
+              )
+            THEN 0
+            ELSE 1
+        END,
+        t.id DESC
+
+    LIMIT 1
+    """,
+    (int(get_jwt_identity()), cenario_id),
+)
+
+        tentativa = cursor.fetchone()
+
+        if tentativa is not None:
+            tentativa["concluida"] = bool(
+                tentativa["concluida"]
+            )
+
+        return jsonify({
+            "tentativa": tentativa,
+        }), 200
+
+    except Exception:
+        app.logger.exception(
+            "Erro ao consultar tentativa do cenário"
+        )
+
+        return jsonify({
+            "erro": "Não foi possível consultar a tentativa.",
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
 # -----------------------------------------------------------------------------
 # Registrar ação de investigação
 # -----------------------------------------------------------------------------

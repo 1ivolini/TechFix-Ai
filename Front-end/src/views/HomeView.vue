@@ -61,7 +61,8 @@ const {
   tentativa,
   carregando: iniciandoTentativa,
   erro: erroTentativa,
-  iniciarTentativa
+  iniciarTentativa,
+  buscarTentativaPorCenario
 } = useTentativas()
 
 /**
@@ -84,14 +85,44 @@ const {
  * @returns {Promise<void>} Finaliza após a tentativa
  * ser criada e a navegação ser processada.
  */
+/**
+ * Inicia ou recupera uma tentativa do cenário selecionado.
+ *
+ * Primeiro verifica se o usuário possui uma tentativa anterior.
+ * Caso exista, reutiliza seu identificador.
+ * Caso contrário, solicita ao backend a criação de uma nova tentativa.
+ *
+ * Após identificar a tentativa, encaminha o usuário
+ * para a tela de simulação.
+ *
+ * @param {number|string} cenarioId Identificador do cenário.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function iniciarDesafio(cenarioId) {
   try {
-    const resultado = await iniciarTentativa(cenarioId)
+    // Verificar se existe uma tentativa anterior.
+    const consulta = await buscarTentativaPorCenario(cenarioId)
 
+    let tentativaId
+
+    if (consulta.tentativa) {
+      // Reutilizar a tentativa encontrada.
+      tentativaId = consulta.tentativa.id
+
+    } else {
+      // Criar uma nova tentativa somente se não existir outra.
+      const novaTentativa = await iniciarTentativa(cenarioId)
+
+      tentativaId = novaTentativa.tentativa_id
+    }
+
+    // Abrir a simulação com o identificador correto.
     await router.push({
       name: 'simulacao',
       params: {
-        tentativaId: resultado.tentativa_id,
+        tentativaId: tentativaId,
         cenarioId: cenarioId
       }
     })

@@ -1583,3 +1583,306 @@
         width: 100%;
     }
 }
+/* ======================================
+   FEEDBACK DAS INVESTIGAÇÕES
+====================================== */
+
+.resultado-acao {
+    width: min(100%, 1100px);
+    margin: 24px auto;
+    padding: 24px;
+    border: 1px solid;
+    border-radius: 16px;
+    box-shadow: 0 4px 15px rgba(15, 23, 42, .04);
+}
+
+/* Investigação relevante */
+
+.resultado-acao-relevante {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    border-left: 5px solid #22c55e;
+}
+
+/* Investigação sem pista direta */
+
+.resultado-acao-neutra {
+    background: #fffaf0;
+    border-color: #fde68a;
+    border-left: 5px solid #d97706;
+}
+
+/* Cabeçalho */
+
+.resultado-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 22px;
+}
+
+.resultado-icone {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    font-size: 23px;
+    font-weight: 800;
+}
+
+.resultado-acao-relevante .resultado-icone {
+    color: #15803d;
+    background: #dcfce7;
+}
+
+.resultado-acao-neutra .resultado-icone {
+    color: #b45309;
+    background: #fef3c7;
+}
+
+.resultado-etiqueta {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.resultado-acao-relevante .resultado-etiqueta {
+    color: #15803d;
+}
+
+.resultado-acao-neutra .resultado-etiqueta {
+    color: #b45309;
+}
+
+.resultado-cabecalho h3 {
+    margin: 0;
+    color: #172554;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+/* Descoberta */
+
+.resultado-descricao {
+    padding: 17px;
+    background: rgba(255, 255, 255, .75);
+    border: 1px solid rgba(148, 163, 184, .2);
+    border-radius: 11px;
+}
+
+.resultado-descricao span {
+    display: block;
+    margin-bottom: 8px;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.resultado-descricao p {
+    margin: 0;
+    color: #1e293b;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+/* Mensagem de orientação */
+
+.resultado-mensagem {
+    margin: 17px 0;
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+/* Pontuação */
+
+.resultado-pontos {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(148, 163, 184, .3);
+}
+
+.resultado-pontos span {
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.resultado-acao-relevante .resultado-pontos strong {
+    color: #15803d;
+}
+
+.resultado-acao-neutra .resultado-pontos strong {
+    color: #b45309;
+}
+
+.resultado-pontos strong {
+    font-size: 17px;
+}
+
+/* Responsividade */
+
+@media (max-width: 600px) {
+    .resultado-acao {
+        padding: 18px;
+    }
+
+    .resultado-pontos {
+        align-items: flex-start;
+    }
+}
+
+/* ======================================
+   PAINEL DE DESEMPENHO
+====================================== */
+
+.painel-desempenho {
+    width: min(1560px, calc(100% - 48px));
+    margin: 28px auto;
+    padding: 24px;
+
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+
+    box-shadow: 0 4px 16px rgba(30, 64, 175, .04);
+}
+
+/* Cabeçalho */
+
+.painel-desempenho-cabecalho {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.painel-desempenho-cabecalho h2 {
+    margin: 0;
+    color: #172554;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+.painel-desempenho-cabecalho p {
+    margin: 5px 0 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.desempenho-status {
+    padding: 7px 11px;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+/* Indicadores */
+
+.desempenho-lista {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.desempenho-card {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+    padding: 17px;
+
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.desempenho-card > div {
+    min-width: 0;
+}
+
+.desempenho-icone {
+    display: grid;
+    place-items: center;
+    width: 43px;
+    height: 43px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border-radius: 11px;
+    font-size: 20px;
+}
+
+.desempenho-label {
+    display: block;
+    margin-bottom: 5px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.desempenho-card strong {
+    display: block;
+    color: #1e293b;
+    font-size: 19px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+}
+
+/* Destaques por indicador */
+
+.desempenho-total {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.desempenho-total strong {
+    color: #1d4ed8;
+}
+
+.desempenho-investigacoes strong {
+    color: #15803d;
+}
+
+.desempenho-penalidades strong {
+    color: #c2410c;
+}
+
+.desempenho-dicas strong {
+    color: #7c3aed;
+}
+
+/* Responsividade */
+
+@media (max-width: 1100px) {
+    .desempenho-lista {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .painel-desempenho {
+        width: calc(100% - 28px);
+        padding: 18px;
+    }
+
+    .painel-desempenho-cabecalho {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 480px) {
+    .desempenho-lista {
+        grid-template-columns: 1fr;
+    }
+}

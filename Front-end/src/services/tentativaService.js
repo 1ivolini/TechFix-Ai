@@ -105,7 +105,48 @@ export async function consultarTentativa(tentativaId, token) {
 
   return resultado
 }
+/**
+ * Busca a tentativa mais recente do usuário em determinado cenário.
+ *
+ * Realiza uma requisição HTTP GET para verificar se existe
+ * uma tentativa anterior relacionada ao cenário informado.
+ *
+ * @param {number|string} cenarioId Identificador do cenário.
+ * @param {string} token Token JWT utilizado na autenticação.
+ *
+ * @returns {Promise<Object>} Dados da tentativa encontrada
+ * ou null quando não existir uma tentativa anterior.
+ *
+ * @throws {Error} Caso o token não seja informado ou
+ * a API retorne uma resposta de erro.
+ */
+export async function buscarTentativaPorCenario(cenarioId, token) {
+  if (!token) {
+    throw new Error(
+      'Você precisa estar autenticado para consultar uma tentativa.'
+    )
+  }
 
+  const resposta = await fetch(
+    `${API_URL}/cenarios/${cenarioId}/tentativa`,
+    {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    }
+  )
+
+  const resultado = await resposta.json()
+
+  if (!resposta.ok) {
+    throw new Error(
+      resultado.erro || 'Não foi possível consultar a tentativa.'
+    )
+  }
+
+  return resultado
+}
 /**
  * Registra uma ação de investigação em uma tentativa.
  *
