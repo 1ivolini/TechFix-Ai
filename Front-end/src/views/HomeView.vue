@@ -19,6 +19,7 @@
 -->
 <script setup>
 import { useRouter } from 'vue-router'
+import { onMounted, nextTick, ref } from 'vue'
 
 import AppHeader from '../components/AppHeader.vue'
 import HeroSection from '../components/HeroSection.vue'
@@ -27,8 +28,10 @@ import AppFooter from '../components/AppFooter.vue'
 
 import { useTentativas } from '../composables/useTentativas.js'
 import { useCenarios } from '../composables/useCenarios.js'
-
+import { useDesempenho } from '../composables/useDesempenho.js'
 const router = useRouter()
+// Referência para localizar a seção de cenários na página.
+const secaoCenarios = ref(null)
 /**
  * Nome da aplicação apresentado no cabeçalho.
  *
@@ -64,7 +67,78 @@ const {
   iniciarTentativa,
   buscarTentativaPorCenario
 } = useTentativas()
+// Gerenciamento do desempenho geral do aluno.
+const {
+  desempenho,
+  carregandoDesempenho,
+  erroDesempenho,
+  carregarDesempenho
+} = useDesempenho()
+/**
+ * Atualiza as informações de desempenho do aluno.
+ *
+ * Consulta a API Flask para recuperar a pontuação geral
+ * e o progresso dos estudos de caso.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
+async function atualizarDesempenho() {
+  try {
+    await carregarDesempenho()
 
+  } catch (error) {
+    console.error(
+      'Erro ao carregar desempenho:',
+      error
+    )
+  }
+}
+/**
+ * Formata a data e hora de uma tentativa.
+ *
+ * @param {string|null} data Data recebida da API.
+ * @returns {string} Data formatada em português.
+ */
+function formatarData(data) {
+  if (!data) {
+    return 'Não finalizada'
+  }
+
+  const dataFormatada = new Date(data.replace(' ', 'T'))
+
+  if (Number.isNaN(dataFormatada.getTime())) {
+    return data
+  }
+
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeStyle: 'short'
+  }).format(dataFormatada)
+}
+/**
+ * Carrega os cenários e direciona a página
+ * até a seção de desafios disponíveis.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
+async function explorarCenarios() {
+  await iniciarAprendizado()
+
+  // Aguardar a atualização da interface.
+  await nextTick()
+
+  // Rolar até a seção de cenários.
+  secaoCenarios.value?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  })
+}
+// Consultar o desempenho quando a tela inicial for aberta.
+onMounted(() => {
+  atualizarDesempenho()
+})
 /**
  * Inicia uma tentativa para o cenário selecionado.
  *
@@ -141,6 +215,7 @@ async function iniciarDesafio(cenarioId) {
   - ScenarioSection: listagem e seleção dos cenários.
   - AppFooter: rodapé da aplicação.
 -->
+
 <template>
   <div class="pagina">
 
@@ -151,20 +226,341 @@ async function iniciarDesafio(cenarioId) {
       <HeroSection
         :descricao="descricao"
         :carregando="carregando"
-        @explorar="iniciarAprendizado"
+        @explorar="explorarCenarios"
       />
+      <!-- Painel de desempenho geral do aluno -->
+<section
+  class="desempenho-home"
+  aria-label="Meu desempenho"
+>
 
-      <ScenarioSection
-        :cenarios="cenarios"
-        :carregando="carregando"
-        :erro="erro"
-        :mostrar-cenarios="mostrarCenarios"
-        :tentativa="tentativa"
-        :iniciando-tentativa="iniciandoTentativa"
-        :erro-tentativa="erroTentativa"
-        @tentar-novamente="iniciarAprendizado"
-        @iniciar-desafio="iniciarDesafio"
-      />
+  <div class="desempenho-home-cabecalho">
+    <div>
+      <span class="desempenho-home-etiqueta">
+        ACOMPANHAMENTO
+      </span>
+
+      <h2>Meu desempenho</h2>
+
+      <p>
+        Acompanhe sua evolução nos estudos de caso.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      class="desempenho-home-atualizar"
+      :disabled="carregandoDesempenho"
+      @click="atualizarDesempenho"
+    >
+      {{ carregandoDesempenho ? 'Atualizando...' : '↻ Atualizar' }}
+    </button>
+  </div>
+
+  <!-- Carregamento -->
+  <div
+    v-if="carregandoDesempenho && !desempenho"
+    class="desempenho-home-estado"
+  >
+    Carregando suas informações de desempenho...
+  </div>
+
+  <!-- Erro -->
+  <div
+    v-else-if="erroDesempenho && !desempenho"
+    class="desempenho-home-estado"
+    role="alert"
+  >
+    <p>{{ erroDesempenho }}</p>
+
+    <button
+      type="button"
+      @click="atualizarDesempenho"
+    >
+      Tentar novamente
+    </button>
+  </div>
+
+  <!-- Informações do desempenho -->
+  <template v-else-if="desempenho">
+
+    <div class="desempenho-home-indicadores">
+
+      <!-- Pontuação geral -->
+      <article class="desempenho-home-card destaque">
+        <span class="desempenho-home-icone">🏆</span>
+
+        <span>Pontuação geral</span>
+
+        <strong>
+          {{ desempenho.pontuacao_geral }} pts
+        </strong>
+      </article>
+
+      <!-- Cenários concluídos -->
+      <article class="desempenho-home-card">
+        <span class="desempenho-home-icone">✓</span>
+
+        <span>Cenários concluídos</span>
+
+        <strong>
+          {{ desempenho.cenarios_concluidos }}
+          / {{ desempenho.total_cenarios }}
+        </strong>
+      </article>
+
+      <!-- Tentativas -->
+      <article class="desempenho-home-card">
+        <span class="desempenho-home-icone">📋</span>
+
+        <span>Tentativas realizadas</span>
+
+        <strong>
+          {{ desempenho.total_tentativas }}
+        </strong>
+      </article>
+
+      <!-- Cenários pendentes -->
+      <article class="desempenho-home-card">
+        <span class="desempenho-home-icone">🎯</span>
+
+        <span>Cenários pendentes</span>
+
+        <strong>
+          {{ desempenho.cenarios_pendentes }}
+        </strong>
+      </article>
+
+    </div>
+
+    <!-- Desempenho individual por cenário -->
+    <div class="desempenho-home-cenarios">
+
+      <div class="desempenho-home-lista-cabecalho">
+        <h3>Resultado por cenário</h3>
+
+        <span>
+          {{ desempenho.cenarios.length }} desafios
+        </span>
+      </div>
+
+      <article
+        v-for="cenario in desempenho.cenarios"
+        :key="cenario.cenario_id"
+        class="desempenho-home-cenario"
+      >
+
+        <div class="desempenho-home-cenario-info">
+
+          <div>
+            <h4>{{ cenario.cenario }}</h4>
+
+            <span
+              :class="cenario.concluido
+                ? 'desempenho-concluido'
+                : 'desempenho-pendente'"
+            >
+              {{ cenario.concluido
+                ? 'Desafio concluído'
+                : 'Ainda não concluído'
+              }}
+            </span>
+          </div>
+
+          <div class="desempenho-home-cenario-pontos">
+            <strong>
+              {{ cenario.concluido
+                ? `${cenario.melhor_pontuacao} pts`
+                : '—'
+              }}
+            </strong>
+
+            <span>
+              Melhor pontuação
+            </span>
+          </div>
+
+        </div>
+
+        <div class="desempenho-home-cenario-rodape">
+          {{ cenario.total_tentativas }}
+          {{ cenario.total_tentativas === 1
+            ? 'tentativa realizada'
+            : 'tentativas realizadas'
+          }}
+        </div>
+
+      </article>
+
+    </div>
+
+<!-- Histórico detalhado das tentativas -->
+<div class="desempenho-home-historico">
+
+  <div class="desempenho-home-lista-cabecalho">
+    <h3>Histórico de tentativas</h3>
+
+    <span>
+      {{ desempenho.historico_tentativas?.length || 0 }}
+      registros
+    </span>
+  </div>
+
+  <!-- Quando não existem tentativas -->
+  <p
+    v-if="!desempenho.historico_tentativas?.length"
+    class="desempenho-home-estado"
+  >
+    Você ainda não possui tentativas registradas.
+  </p>
+
+  <!-- Lista de tentativas -->
+  <details
+    v-for="item in desempenho.historico_tentativas"
+    :key="item.tentativa_id"
+    class="desempenho-home-tentativa"
+  >
+
+    <summary>
+      <div class="historico-tentativa-info">
+
+        <strong>{{ item.cenario }}</strong>
+
+        <span>
+          {{ formatarData(item.inicio) }}
+        </span>
+
+        <span
+          :class="item.concluida
+            ? 'desempenho-concluido'
+            : 'desempenho-pendente'"
+        >
+          {{ item.concluida ? 'Concluída' : 'Em andamento' }}
+        </span>
+
+      </div>
+
+      <div class="historico-tentativa-pontos">
+        <strong>{{ item.pontuacao }} pts</strong>
+        <span>Ver detalhes</span>
+      </div>
+
+    </summary>
+
+    <!-- Informações detalhadas -->
+    <div class="historico-tentativa-detalhes">
+
+      <div class="historico-dados">
+
+        <p>
+          <strong>Início:</strong>
+          {{ formatarData(item.inicio) }}
+        </p>
+
+        <p>
+          <strong>Finalização:</strong>
+          {{ formatarData(item.fim) }}
+        </p>
+
+        <p>
+          <strong>Investigações:</strong>
+          {{ item.total_investigacoes }}
+        </p>
+
+        <p>
+          <strong>Dicas utilizadas:</strong>
+          {{ item.dicas_usadas }}
+        </p>
+
+        <p>
+          <strong>Penalidades:</strong>
+          {{ item.total_penalidades }} pts
+        </p>
+
+        <p>
+          <strong>Diagnósticos incorretos:</strong>
+          {{ item.total_diagnosticos_incorretos }}
+        </p>
+
+      </div>
+
+      <div class="historico-diagnostico">
+
+        <h4>Diagnóstico final</h4>
+
+        <p>
+          {{ item.diagnostico_final || 'Ainda não definido.' }}
+        </p>
+
+      </div>
+
+      <!-- Respostas dos diagnósticos -->
+      <div class="historico-respostas">
+
+        <h4>Respostas dos diagnósticos</h4>
+
+        <p
+          v-if="!item.respostas_diagnostico?.length"
+          class="historico-sem-respostas"
+        >
+          Nenhum diagnóstico respondido nesta tentativa.
+        </p>
+
+        <article
+          v-for="(resposta, index) in item.respostas_diagnostico"
+          :key="resposta.diagnostico_id"
+          class="historico-resposta"
+        >
+
+          <strong>
+            Diagnóstico {{ index + 1 }}:
+            {{ resposta.diagnostico }}
+          </strong>
+
+          <span
+            :class="resposta.correto
+              ? 'desempenho-concluido'
+              : 'desempenho-pendente'"
+          >
+            {{ resposta.correto ? 'Resposta correta' : 'Resposta incorreta' }}
+          </span>
+
+          <small>
+            Penalidade: {{ resposta.penalidade }} pts
+          </small>
+
+          <small>
+            Respondido em: {{ formatarData(resposta.respondida_em) }}
+          </small>
+
+        </article>
+
+      </div>
+
+    </div>
+
+  </details>
+
+</div>
+
+  </template>
+
+</section>
+     <div ref="secaoCenarios">
+
+  <ScenarioSection
+    :cenarios="cenarios"
+    :carregando="carregando"
+    :erro="erro"
+    :mostrar-cenarios="mostrarCenarios"
+    :tentativa="tentativa"
+    :iniciando-tentativa="iniciandoTentativa"
+    :erro-tentativa="erroTentativa"
+    @tentar-novamente="explorarCenarios"
+    @iniciar-desafio="iniciarDesafio"
+  />
+
+</div>
 
     </main>
 

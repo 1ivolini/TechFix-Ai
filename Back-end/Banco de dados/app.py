@@ -823,7 +823,6 @@ def iniciar_tentativa():
 # -----------------------------------------------------------------------------
 # Consultar última tentativa de um cenário
 # -----------------------------------------------------------------------------
-
 @app.route(
     "/cenarios/<int:cenario_id>/tentativa",
     methods=["GET"],
@@ -836,11 +835,15 @@ def consultar_ultima_tentativa_cenario(cenario_id):
     Verifica se o usuário autenticado já iniciou uma atividade
     relacionada ao cenário informado.
 
+    Prioriza tentativas que ainda estão em andamento.
+    Caso não existam tentativas em andamento, recupera
+    a tentativa concluída mais recente.
+
     Parâmetros:
         cenario_id (int): Identificador do cenário.
 
     Returns:
-        Response: Identificador e estado da última tentativa encontrada.
+        Response: Identificador e estado da tentativa encontrada.
         Caso não exista tentativa, retorna null.
 
     Códigos HTTP:
@@ -877,7 +880,8 @@ def consultar_ultima_tentativa_cenario(cenario_id):
                 "erro": "Cenário não encontrado ou inativo.",
             }), 404
 
-        # Consultar a tentativa mais recente do usuário.
+        # Consultar a tentativa mais recente do usuário,
+        # priorizando aquelas que ainda estão em andamento.
         cursor.execute(
     """
     SELECT
@@ -887,30 +891,7 @@ def consultar_ultima_tentativa_cenario(cenario_id):
     FROM tentativa AS t
     WHERE t.usuario_id = %s
       AND t.cenario_id = %s
-
-    ORDER BY
-        CASE
-            WHEN t.concluida = TRUE
-              OR EXISTS (
-                  SELECT 1
-                  FROM acao_tentativa AS at
-                  WHERE at.tentativa_id = t.id
-              )
-              OR EXISTS (
-                  SELECT 1
-                  FROM dica_tentativa AS dt
-                  WHERE dt.tentativa_id = t.id
-              )
-              OR EXISTS (
-                  SELECT 1
-                  FROM resposta_diagnostico AS rd
-                  WHERE rd.tentativa_id = t.id
-              )
-            THEN 0
-            ELSE 1
-        END,
-        t.id DESC
-
+    ORDER BY t.id DESC
     LIMIT 1
     """,
     (int(get_jwt_identity()), cenario_id),
@@ -1772,6 +1753,317 @@ def consultar_tentativa(tentativa_id):
         connection.close()
 
 
+# -----------------------------------------------------------------------------
+# Consultar desempenho geral do usuário
+# -----------------------------------------------------------------------------
+
+@app.route("/desempenho", methods=["GET"])
+@jwt_required()
+def consultar_desempenho_usuario():
+    """
+    Consulta o desempenho geral do usuário autenticado.
+
+    Recupera a pontuação geral, o progresso dos cenários
+    e o histórico detalhado das tentativas realizadas.
+
+    A pontuação geral considera a melhor pontuação
+    obtida em cada cenário concluído.
+
+    Autenticação:
+        Requer um token JWT válido.
+
+    Returns:
+        Response: Dados do desempenho geral, resultados por
+            cenário e histórico das tentativas.
+
+    Códigos HTTP:
+        200: Consulta realizada com sucesso.
+        401: Token JWT ausente ou inválido.
+        500: Erro de conexão ou consulta ao banco.
+    """
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados.",
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # -------------------------------------------------------------
+        # Consultar a pontuação e o progresso de cada cenário.
+        # -------------------------------------------------------------
+
+        cursor.execute(
+            """
+            SELECT
+                c.id AS cenario_id,
+                c.titulo AS cenario,
+
+                COUNT(t.id) AS total_tentativas,
+
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN t.concluida = TRUE THEN 1
+                            ELSE 0
+                        END
+                    ),
+                    0
+                ) AS tentativas_concluidas,
+
+                MAX(
+                    CASE
+                        WHEN t.concluida = TRUE
+                        THEN t.pontuacao
+                        ELSE NULL
+                    END
+                ) AS melhor_pontuacao
+
+            FROM cenario AS c
+
+            LEFT JOIN tentativa AS t
+                ON t.cenario_id = c.id
+                AND t.usuario_id = %s
+
+            WHERE c.ativo = TRUE
+
+            GROUP BY c.id, c.titulo
+
+            ORDER BY c.id
+            """,
+            (usuario_id,),
+        )
+
+        resultados = cursor.fetchall()
+
+        cenarios = []
+
+        for resultado in resultados:
+            melhor_pontuacao = resultado["melhor_pontuacao"]
+
+            concluido = melhor_pontuacao is not None
+
+            cenarios.append({
+                "cenario_id": resultado["cenario_id"],
+                "cenario": resultado["cenario"],
+                "total_tentativas": int(
+                    resultado["total_tentativas"]
+                ),
+                "tentativas_concluidas": int(
+                    resultado["tentativas_concluidas"]
+                ),
+                "concluido": concluido,
+                "melhor_pontuacao": (
+                    float(melhor_pontuacao)
+                    if concluido
+                    else 0.0
+                ),
+            })
+
+        # -------------------------------------------------------------
+        # Calcular a pontuação e o progresso geral.
+        # -------------------------------------------------------------
+
+        pontuacao_geral = sum(
+            cenario["melhor_pontuacao"]
+            for cenario in cenarios
+        )
+
+        total_cenarios = len(cenarios)
+
+        cenarios_concluidos = sum(
+            1 for cenario in cenarios
+            if cenario["concluido"]
+        )
+
+        total_tentativas = sum(
+            cenario["total_tentativas"]
+            for cenario in cenarios
+        )
+
+        total_tentativas_concluidas = sum(
+            cenario["tentativas_concluidas"]
+            for cenario in cenarios
+        )
+
+        # -------------------------------------------------------------
+        # Consultar o histórico detalhado das tentativas.
+        # -------------------------------------------------------------
+
+        cursor.execute(
+            """
+            SELECT
+                t.id AS tentativa_id,
+                t.cenario_id,
+                c.titulo AS cenario,
+                t.inicio,
+                t.fim,
+                t.pontuacao,
+                t.dicas_usadas,
+                t.concluida,
+                d.descricao AS diagnostico_final,
+
+                (
+                    SELECT COUNT(*)
+                    FROM acao_tentativa AS at
+                    WHERE at.tentativa_id = t.id
+                ) AS total_investigacoes,
+
+                (
+                    SELECT COALESCE(SUM(rd.penalidade), 0)
+                    FROM resposta_diagnostico AS rd
+                    WHERE rd.tentativa_id = t.id
+                ) AS total_penalidades
+
+            FROM tentativa AS t
+
+            INNER JOIN cenario AS c
+                ON c.id = t.cenario_id
+
+            LEFT JOIN diagnostico AS d
+                ON d.id = t.diagnostico_id
+
+            WHERE t.usuario_id = %s
+
+            ORDER BY t.inicio DESC, t.id DESC
+            """,
+            (usuario_id,),
+        )
+
+        historico_tentativas = cursor.fetchall()
+
+        # -------------------------------------------------------------
+        # Consultar todas as respostas de diagnóstico do usuário.
+        # -------------------------------------------------------------
+
+        cursor.execute(
+            """
+            SELECT
+                rd.tentativa_id,
+                rd.diagnostico_id,
+                d.descricao AS diagnostico,
+                rd.correto,
+                rd.penalidade,
+                rd.respondida_em
+
+            FROM resposta_diagnostico AS rd
+
+            INNER JOIN tentativa AS t
+                ON t.id = rd.tentativa_id
+
+            INNER JOIN diagnostico AS d
+                ON d.id = rd.diagnostico_id
+
+            WHERE t.usuario_id = %s
+
+            ORDER BY rd.respondida_em, rd.id
+            """,
+            (usuario_id,),
+        )
+
+        respostas = cursor.fetchall()
+
+        # Organizar as respostas por tentativa.
+        respostas_por_tentativa = {}
+
+        for resposta in respostas:
+            tentativa_id = int(resposta.pop("tentativa_id"))
+
+            resposta["correto"] = bool(resposta["correto"])
+            resposta["penalidade"] = float(
+                resposta["penalidade"]
+            )
+
+            respostas_por_tentativa.setdefault(
+                tentativa_id,
+                []
+            ).append(resposta)
+
+        # -------------------------------------------------------------
+        # Preparar os dados do histórico para o JSON.
+        # -------------------------------------------------------------
+
+        for tentativa in historico_tentativas:
+            tentativa_id = int(tentativa["tentativa_id"])
+
+            respostas_tentativa = (
+                respostas_por_tentativa.get(tentativa_id, [])
+            )
+
+            tentativa["tentativa_id"] = tentativa_id
+            tentativa["concluida"] = bool(
+                tentativa["concluida"]
+            )
+
+            tentativa["pontuacao"] = float(
+                tentativa["pontuacao"] or 0
+            )
+
+            tentativa["dicas_usadas"] = int(
+                tentativa["dicas_usadas"] or 0
+            )
+
+            tentativa["total_investigacoes"] = int(
+                tentativa["total_investigacoes"]
+            )
+
+            tentativa["total_penalidades"] = float(
+                tentativa["total_penalidades"]
+            )
+
+            tentativa["respostas_diagnostico"] = (
+                respostas_tentativa
+            )
+
+            tentativa["total_diagnosticos_respondidos"] = (
+                len(respostas_tentativa)
+            )
+
+            tentativa["total_diagnosticos_incorretos"] = sum(
+                1 for resposta in respostas_tentativa
+                if not resposta["correto"]
+            )
+
+        # -------------------------------------------------------------
+        # Retornar o desempenho geral e o histórico.
+        # -------------------------------------------------------------
+
+        return jsonify({
+            "pontuacao_geral": round(pontuacao_geral, 2),
+            "total_cenarios": total_cenarios,
+            "cenarios_concluidos": cenarios_concluidos,
+            "cenarios_pendentes": (
+                total_cenarios - cenarios_concluidos
+            ),
+            "total_tentativas": total_tentativas,
+            "total_tentativas_concluidas": (
+                total_tentativas_concluidas
+            ),
+            "cenarios": cenarios,
+            "historico_tentativas": historico_tentativas,
+        }), 200
+
+    except Exception:
+        app.logger.exception(
+            "Erro ao consultar desempenho do usuário"
+        )
+
+        return jsonify({
+            "erro": "Não foi possível consultar o desempenho.",
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
 # -----------------------------------------------------------------------------
 # Inicialização local
 # -----------------------------------------------------------------------------

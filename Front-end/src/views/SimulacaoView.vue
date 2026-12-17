@@ -88,6 +88,8 @@ const {
  * mensagens de erro e progresso da atividade.
  */
 const carregandoProximoCaso = ref(false)
+// Controlar a criação de uma nova tentativa ao refazer o desafio.
+const refazendoDesafio = ref(false)
 const mensagemNavegacao = ref('')
 // Controlar a exibição do modal de conclusão.
 const mostrarModalConclusao = ref(false)
@@ -436,8 +438,49 @@ async function responderDiagnostico(diagnostico) {
  * poderá ser disponibilizado.
  */
 // Fechar o modal de conclusão e permitir revisar o resultado.
-function fecharModalConclusao() {
-  mostrarModalConclusao.value = false
+/**
+ * Cria uma nova tentativa para refazer o cenário atual.
+ *
+ * A tentativa anterior permanece armazenada no banco.
+ * Após a criação, a tela é atualizada utilizando
+ * o identificador da nova tentativa.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
+async function refazerDesafio() {
+  if (refazendoDesafio.value) return
+
+  refazendoDesafio.value = true
+  mensagemNavegacao.value = ''
+
+  try {
+    // Criar uma nova tentativa para o cenário atual.
+    const novaTentativa = await iniciarTentativa(
+      Number(cenarioId.value)
+    )
+
+    // Abrir o mesmo cenário com o novo identificador.
+    await router.replace({
+      name: 'simulacao',
+      params: {
+        tentativaId: novaTentativa.tentativa_id,
+        cenarioId: cenarioId.value
+      }
+    })
+
+  } catch (error) {
+    console.error(
+      'Erro ao refazer o desafio:',
+      error
+    )
+
+    mensagemNavegacao.value =
+      error.message || 'Não foi possível refazer o desafio.'
+
+  } finally {
+    refazendoDesafio.value = false
+  }
 }
 function atualizarDisponibilidadeCasoAnterior() {
   const rotaAnterior = router.options.history.state.back
@@ -644,7 +687,13 @@ async function irParaProximoCaso() {
     carregandoProximoCaso.value = false
   }
 }
-
+/**
+ * Finaliza a jornada e retorna ao menu principal.
+ */
+function concluirJornada() {
+  mostrarModalConclusao.value = false
+  router.push('/')
+}
 </script>
 
 <template>
@@ -1463,7 +1512,18 @@ async function irParaProximoCaso() {
       >
         Revisar resultado
       </button>
-
+      <button
+  type="button"
+  class="modal-botao-secundario"
+  :disabled="refazendoDesafio"
+  @click="refazerDesafio"
+>
+  {{
+    refazendoDesafio
+      ? 'Criando nova tentativa...'
+      : '↻ Refazer desafio'
+  }}
+</button>
       <button
         v-if="!ultimoCasoAtual"
         type="button"
@@ -1479,13 +1539,13 @@ async function irParaProximoCaso() {
       </button>
 
       <button
-        v-else
-        type="button"
-        class="modal-botao-principal"
-        @click="fecharModalConclusao"
-      >
-        Concluir jornada
-      </button>
+  v-else
+  type="button"
+  class="modal-botao-principal"
+  @click="concluirJornada"
+>
+  Concluir jornada
+</button>
 
     </div>
 
