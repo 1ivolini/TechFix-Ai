@@ -395,153 +395,174 @@ async function iniciarDesafio(cenarioId) {
     </div>
 
 <!-- Histórico detalhado das tentativas -->
-<div class="desempenho-home-historico">
 
-  <div class="desempenho-home-lista-cabecalho">
-    <h3>Histórico de tentativas</h3>
+<!-- Histórico detalhado das tentativas -->
+<details class="desempenho-home-historico">
+
+  <!-- Cabeçalho do accordion principal -->
+  <summary class="desempenho-home-historico-cabecalho">
+
+    <div>
+      <h3>Histórico de tentativas</h3>
+
+      <p>
+        Consulte os detalhes das suas atividades anteriores.
+      </p>
+    </div>
 
     <span>
       {{ desempenho.historico_tentativas?.length || 0 }}
       registros
     </span>
-  </div>
 
-  <!-- Quando não existem tentativas -->
-  <p
-    v-if="!desempenho.historico_tentativas?.length"
-    class="desempenho-home-estado"
-  >
-    Você ainda não possui tentativas registradas.
-  </p>
+  </summary>
 
-  <!-- Lista de tentativas -->
-  <details
-    v-for="item in desempenho.historico_tentativas"
-    :key="item.tentativa_id"
-    class="desempenho-home-tentativa"
-  >
+  <!-- Conteúdo do histórico -->
+  <div class="desempenho-home-historico-conteudo">
 
-    <summary>
-      <div class="historico-tentativa-info">
+    <!-- Quando não existem tentativas -->
+    <p
+      v-if="!desempenho.historico_tentativas?.length"
+      class="desempenho-home-estado"
+    >
+      Você ainda não possui tentativas registradas.
+    </p>
 
-        <strong>{{ item.cenario }}</strong>
+    <!-- Lista de tentativas -->
+    <details
+      v-for="item in desempenho.historico_tentativas"
+      :key="item.tentativa_id"
+      class="desempenho-home-tentativa"
+    >
 
-        <span>
-          {{ formatarData(item.inicio) }}
-        </span>
+      <summary>
+        <div class="historico-tentativa-info">
 
-        <span
-          :class="item.concluida
-            ? 'desempenho-concluido'
-            : 'desempenho-pendente'"
-        >
-          {{ item.concluida ? 'Concluída' : 'Em andamento' }}
-        </span>
+          <strong>{{ item.cenario }}</strong>
 
-      </div>
-
-      <div class="historico-tentativa-pontos">
-        <strong>{{ item.pontuacao }} pts</strong>
-        <span>Ver detalhes</span>
-      </div>
-
-    </summary>
-
-    <!-- Informações detalhadas -->
-    <div class="historico-tentativa-detalhes">
-
-      <div class="historico-dados">
-
-        <p>
-          <strong>Início:</strong>
-          {{ formatarData(item.inicio) }}
-        </p>
-
-        <p>
-          <strong>Finalização:</strong>
-          {{ formatarData(item.fim) }}
-        </p>
-
-        <p>
-          <strong>Investigações:</strong>
-          {{ item.total_investigacoes }}
-        </p>
-
-        <p>
-          <strong>Dicas utilizadas:</strong>
-          {{ item.dicas_usadas }}
-        </p>
-
-        <p>
-          <strong>Penalidades:</strong>
-          {{ item.total_penalidades }} pts
-        </p>
-
-        <p>
-          <strong>Diagnósticos incorretos:</strong>
-          {{ item.total_diagnosticos_incorretos }}
-        </p>
-
-      </div>
-
-      <div class="historico-diagnostico">
-
-        <h4>Diagnóstico final</h4>
-
-        <p>
-          {{ item.diagnostico_final || 'Ainda não definido.' }}
-        </p>
-
-      </div>
-
-      <!-- Respostas dos diagnósticos -->
-      <div class="historico-respostas">
-
-        <h4>Respostas dos diagnósticos</h4>
-
-        <p
-          v-if="!item.respostas_diagnostico?.length"
-          class="historico-sem-respostas"
-        >
-          Nenhum diagnóstico respondido nesta tentativa.
-        </p>
-
-        <article
-          v-for="(resposta, index) in item.respostas_diagnostico"
-          :key="resposta.diagnostico_id"
-          class="historico-resposta"
-        >
-
-          <strong>
-            Diagnóstico {{ index + 1 }}:
-            {{ resposta.diagnostico }}
-          </strong>
+          <span>
+            {{ formatarData(item.inicio) }}
+          </span>
 
           <span
-            :class="resposta.correto
+            :class="item.concluida
               ? 'desempenho-concluido'
               : 'desempenho-pendente'"
           >
-            {{ resposta.correto ? 'Resposta correta' : 'Resposta incorreta' }}
+            {{ item.concluida ? 'Concluída' : 'Em andamento' }}
           </span>
 
-          <small>
-            Penalidade: {{ resposta.penalidade }} pts
-          </small>
+        </div>
 
-          <small>
-            Respondido em: {{ formatarData(resposta.respondida_em) }}
-          </small>
+        <div class="historico-tentativa-pontos">
+          <strong>{{ item.pontuacao }} pts</strong>
+          <span>Ver detalhes</span>
+        </div>
 
-        </article>
+      </summary>
+
+      <!-- Informações detalhadas -->
+      <div class="historico-tentativa-detalhes">
+
+        <div class="historico-dados">
+
+          <p>
+            <strong>Início:</strong>
+            {{ formatarData(item.inicio) }}
+          </p>
+
+          <p>
+            <strong>Finalização:</strong>
+            {{ formatarData(item.fim) }}
+          </p>
+
+          <p>
+            <strong>Investigações:</strong>
+            {{ item.total_investigacoes }}
+          </p>
+
+          <p>
+            <strong>Dicas utilizadas:</strong>
+            {{ item.dicas_usadas }}
+          </p>
+
+          <p>
+            <strong>Penalidades:</strong>
+            {{ item.total_penalidades }} pts
+          </p>
+
+          <p>
+            <strong>Diagnósticos incorretos:</strong>
+            {{ item.total_diagnosticos_incorretos }}
+          </p>
+
+        </div>
+
+        <div class="historico-diagnostico">
+
+          <h4>Diagnóstico final</h4>
+
+          <p>
+            {{ item.diagnostico_final || 'Ainda não definido.' }}
+          </p>
+
+        </div>
+
+        <!-- Respostas dos diagnósticos -->
+        <div class="historico-respostas">
+
+          <h4>Respostas dos diagnósticos</h4>
+
+          <p
+            v-if="!item.respostas_diagnostico?.length"
+            class="historico-sem-respostas"
+          >
+            Nenhum diagnóstico respondido nesta tentativa.
+          </p>
+
+          <article
+            v-for="(resposta, index) in item.respostas_diagnostico"
+            :key="resposta.diagnostico_id"
+            class="historico-resposta"
+          >
+
+            <strong>
+              Diagnóstico {{ index + 1 }}:
+              {{ resposta.diagnostico }}
+            </strong>
+
+            <span
+              :class="resposta.correto
+                ? 'desempenho-concluido'
+                : 'desempenho-pendente'"
+            >
+              {{ resposta.correto
+                ? 'Resposta correta'
+                : 'Resposta incorreta'
+              }}
+            </span>
+
+            <small>
+              Penalidade: {{ resposta.penalidade }} pts
+            </small>
+
+            <small>
+              Respondido em:
+              {{ formatarData(resposta.respondida_em) }}
+            </small>
+
+          </article>
+
+        </div>
 
       </div>
 
-    </div>
+    </details>
 
-  </details>
+  </div>
 
-</div>
+</details>
+
 
   </template>
 

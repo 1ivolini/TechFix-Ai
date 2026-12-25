@@ -2,15 +2,25 @@ from unittest.mock import MagicMock, patch
 import app as app_module
 from flask_jwt_extended import create_access_token
 
-def gerar_headers(usuario_id=1):
+def gerar_headers(usuario_id=1, tipo=None):
     with app_module.app.app_context():
+
+        opcoes_token = {}
+
+        if tipo is not None:
+            opcoes_token["additional_claims"] = {
+                "tipo": tipo
+            }
+
         token = create_access_token(
-            identity=str(usuario_id)
+            identity=str(usuario_id),
+            **opcoes_token
         )
 
     return {
         "Authorization": f"Bearer {token}"
     }
+
 def test_inicio_retorna_mensagem(client):
     response = client.get("/")
 
@@ -853,3 +863,769 @@ def test_consultar_desempenho_usuario_com_sucesso(client):
 
     cursor.close.assert_called_once()
     connection.close.assert_called_once()
+
+def test_cadastrar_cenario_com_sucesso(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.lastrowid = 30
+
+    dados = {
+        "titulo": "Computador apresenta tela azul",
+        "descricao": "O computador apresenta uma tela azul durante a utilização.",
+        "categoria": "Hardware",
+        "dificuldade": "medio"
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 201
+
+    resultado = response.get_json()
+
+    assert resultado["mensagem"] == "Cenário cadastrado com sucesso!"
+
+    assert resultado["cenario"]["id"] == 30
+    assert resultado["cenario"]["titulo"] == dados["titulo"]
+    assert resultado["cenario"]["descricao"] == dados["descricao"]
+    assert resultado["cenario"]["categoria"] == dados["categoria"]
+    assert resultado["cenario"]["dificuldade"] == "medio"
+    assert resultado["cenario"]["ativo"] is True
+    assert resultado["cenario"]["criado_por"] == 2
+
+    parametros = cursor.execute.call_args.args[1]
+
+    assert parametros == (
+        dados["titulo"],
+        dados["descricao"],
+        dados["categoria"],
+        "medio",
+        2
+    )
+
+    connection.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_aluno_nao_pode_cadastrar_cenario(client):
+    dados = {
+        "titulo": "Novo cenário",
+        "descricao": "Descrição do cenário.",
+        "categoria": "Hardware",
+        "dificuldade": "facil"
+    }
+
+    with patch("app.get_connection") as conexao:
+        response = client.post(
+            "/cenarios",
+            json=dados,
+            headers=gerar_headers(1, tipo="aluno")
+        )
+
+    assert response.status_code == 403
+
+    assert response.get_json() == {
+        "erro": "Acesso permitido apenas para professores."
+    }
+
+    conexao.assert_not_called()
+def test_cadastrar_cenario_sem_token(client):
+    response = client.post(
+        "/cenarios",
+        json={
+            "titulo": "Novo cenário",
+            "descricao": "Descrição do cenário.",
+            "categoria": "Hardware",
+            "dificuldade": "facil"
+        }
+    )
+
+    assert response.status_code == 401
+def test_cadastrar_cenario_com_dificuldade_invalida(client):
+    dados = {
+        "titulo": "Novo cenário",
+        "descricao": "Descrição do cenário.",
+        "categoria": "Hardware",
+        "dificuldade": "muito facil"
+    }
+
+    with patch("app.get_connection") as conexao:
+        response = client.post(
+            "/cenarios",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 400
+
+    assert response.get_json() == {
+        "erro": "Informe uma dificuldade válida: facil, medio ou dificil."
+    }
+
+    conexao.assert_not_called()
+def test_cadastrar_cenario_sem_conexao(client):
+    dados = {
+        "titulo": "Novo cenário",
+        "descricao": "Descrição do cenário.",
+        "categoria": "Hardware",
+        "dificuldade": "facil"
+    }
+
+    with patch("app.get_connection", return_value=None):
+        response = client.post(
+            "/cenarios",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 500
+
+    assert response.get_json() == {
+        "erro": "Não foi possível conectar ao banco de dados."
+    }
+def test_cadastrar_acao_com_sucesso(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = {"id": 5}
+    cursor.lastrowid = 45
+
+    dados = {
+        "descricao": "Verificar o funcionamento das ventoinhas",
+        "resultado": "As ventoinhas estão funcionando normalmente.",
+        "relevante": True,
+        "pontos": 5
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/acoes",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 201
+
+    resultado = response.get_json()
+
+    assert resultado["mensagem"] == "Investigação cadastrada com sucesso!"
+
+    assert resultado["acao"]["id"] == 45
+    assert resultado["acao"]["cenario_id"] == 5
+    assert resultado["acao"]["descricao"] == dados["descricao"]
+    assert resultado["acao"]["resultado"] == dados["resultado"]
+    assert resultado["acao"]["relevante"] is True
+    assert resultado["acao"]["pontos"] == 5
+
+    parametros = cursor.execute.call_args.args[1]
+
+    assert parametros == (
+        5,
+        dados["descricao"],
+        dados["resultado"],
+        True,
+        5
+    )
+
+    connection.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_aluno_nao_pode_cadastrar_acao(client):
+    dados = {
+        "descricao": "Verificar ventoinhas",
+        "resultado": "Funcionando normalmente.",
+        "relevante": True,
+        "pontos": 5
+    }
+
+    with patch("app.get_connection") as conexao:
+        response = client.post(
+            "/cenarios/5/acoes",
+            json=dados,
+            headers=gerar_headers(1, tipo="aluno")
+        )
+
+    assert response.status_code == 403
+
+    assert response.get_json() == {
+        "erro": "Acesso permitido apenas para professores."
+    }
+
+    conexao.assert_not_called()
+def test_cadastrar_acao_sem_token(client):
+    response = client.post(
+        "/cenarios/5/acoes",
+        json={
+            "descricao": "Verificar ventoinhas",
+            "resultado": "Funcionando normalmente.",
+            "relevante": True,
+            "pontos": 5
+        }
+    )
+
+    assert response.status_code == 401
+def test_professor_nao_pode_cadastrar_acao_em_cenario_de_outro_usuario(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = None
+
+    dados = {
+        "descricao": "Verificar ventoinhas",
+        "resultado": "Funcionando normalmente.",
+        "relevante": True,
+        "pontos": 5
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/acoes",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 404
+
+    assert response.get_json() == {
+        "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+    }
+
+    connection.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_cadastrar_acao_com_dados_invalidos(client):
+    dados = {
+        "descricao": "Verificar ventoinhas",
+        "resultado": "Funcionando normalmente.",
+        "relevante": True,
+        "pontos": "cinco"
+    }
+
+    with patch("app.get_connection") as conexao:
+        response = client.post(
+            "/cenarios/5/acoes",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 400
+
+    assert response.get_json() == {
+        "erro": "Informe corretamente todos os campos da investigação."
+    }
+
+    conexao.assert_not_called()
+def test_cadastrar_acao_sem_conexao(client):
+    dados = {
+        "descricao": "Verificar ventoinhas",
+        "resultado": "Funcionando normalmente.",
+        "relevante": True,
+        "pontos": 5
+    }
+
+    with patch("app.get_connection", return_value=None):
+        response = client.post(
+            "/cenarios/5/acoes",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 500
+
+    assert response.get_json() == {
+        "erro": "Não foi possível conectar ao banco de dados."
+    }
+def test_cadastrar_dica_com_sucesso(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = {
+        "id": 5,
+        "proximo_nivel": 1
+    }
+    cursor.lastrowid = 55
+
+    dados = {
+        "nivel": 1,
+        "texto": "Comece verificando as conexões externas do computador."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/dicas",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 201
+
+    resultado = response.get_json()
+
+    assert resultado["mensagem"] == "Dica cadastrada com sucesso!"
+    assert resultado["dica"]["id"] == 55
+    assert resultado["dica"]["cenario_id"] == 5
+    assert resultado["dica"]["nivel"] == 1
+    assert resultado["dica"]["texto"] == dados["texto"]
+
+    parametros = cursor.execute.call_args_list[1].args[1]
+
+    assert parametros == (
+        5,
+        1,
+        dados["texto"]
+    )
+
+    connection.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_somente_professor_pode_cadastrar_dica(client):
+    dados = {
+        "nivel": 1,
+        "texto": "Verifique as conexões externas."
+    }
+
+    with patch("app.get_connection") as conexao:
+
+        # Tentativa de acesso por um aluno.
+        response_aluno = client.post(
+            "/cenarios/5/dicas",
+            json=dados,
+            headers=gerar_headers(1, tipo="aluno")
+        )
+
+        assert response_aluno.status_code == 403
+
+        assert response_aluno.get_json() == {
+            "erro": "Acesso permitido apenas para professores."
+        }
+
+        # Tentativa de acesso sem token.
+        response_sem_token = client.post(
+            "/cenarios/5/dicas",
+            json=dados
+        )
+
+        assert response_sem_token.status_code == 401
+
+        conexao.assert_not_called()
+def test_professor_nao_pode_cadastrar_dica_em_cenario_de_outro_usuario(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = None
+
+    dados = {
+        "nivel": 1,
+        "texto": "Verifique as conexões externas."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/dicas",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 404
+
+    assert response.get_json() == {
+        "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+    }
+
+    connection.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_cadastrar_dica_fora_da_sequencia(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = {
+        "id": 5,
+        "proximo_nivel": 2
+    }
+
+    dados = {
+        "nivel": 3,
+        "texto": "Verifique o funcionamento dos componentes."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/dicas",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 409
+
+    assert response.get_json() == {
+        "erro": "A próxima dica deve possuir o nível 2."
+    }
+
+    connection.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_cadastrar_dica_com_dados_invalidos(client):
+
+    with patch("app.get_connection") as conexao:
+
+        # Nível informado com tipo incorreto.
+        response_nivel = client.post(
+            "/cenarios/5/dicas",
+            json={
+                "nivel": "1",
+                "texto": "Verifique as conexões externas."
+            },
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+        assert response_nivel.status_code == 400
+
+        assert response_nivel.get_json() == {
+            "erro": "Informe corretamente o nível e o texto da dica."
+        }
+
+        # Texto da dica vazio.
+        response_texto = client.post(
+            "/cenarios/5/dicas",
+            json={
+                "nivel": 1,
+                "texto": "   "
+            },
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+        assert response_texto.status_code == 400
+
+        assert response_texto.get_json() == {
+            "erro": "Preencha o texto da dica."
+        }
+
+        conexao.assert_not_called()
+def test_cadastrar_dica_sem_conexao(client):
+    dados = {
+        "nivel": 1,
+        "texto": "Verifique as conexões externas."
+    }
+
+    with patch("app.get_connection", return_value=None):
+        response = client.post(
+            "/cenarios/5/dicas",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 500
+
+    assert response.get_json() == {
+        "erro": "Não foi possível conectar ao banco de dados."
+    }
+def test_cadastrar_diagnostico_com_sucesso(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = {
+        "id": 5,
+        "diagnosticos_corretos": 0
+    }
+    cursor.lastrowid = 60
+
+    dados = {
+        "descricao": "Falha na fonte de alimentação",
+        "correto": True,
+        "explicacao": "Os testes indicam que a fonte é a causa do problema."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 201
+
+    resultado = response.get_json()
+
+    assert resultado["mensagem"] == "Diagnóstico cadastrado com sucesso!"
+    assert resultado["diagnostico"]["id"] == 60
+    assert resultado["diagnostico"]["cenario_id"] == 5
+    assert resultado["diagnostico"]["descricao"] == dados["descricao"]
+    assert resultado["diagnostico"]["correto"] is True
+    assert resultado["diagnostico"]["explicacao"] == dados["explicacao"]
+
+    parametros = cursor.execute.call_args_list[1].args[1]
+
+    assert parametros == (
+        5,
+        dados["descricao"],
+        True,
+        dados["explicacao"]
+    )
+
+    connection.commit.assert_called_once()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_somente_professor_pode_cadastrar_diagnostico(client):
+    dados = {
+        "descricao": "Falha na fonte de alimentação",
+        "correto": True,
+        "explicacao": "A fonte apresenta defeito."
+    }
+
+    with patch("app.get_connection") as conexao:
+
+        # Tentativa de acesso por um aluno.
+        response_aluno = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados,
+            headers=gerar_headers(1, tipo="aluno")
+        )
+
+        assert response_aluno.status_code == 403
+
+        assert response_aluno.get_json() == {
+            "erro": "Acesso permitido apenas para professores."
+        }
+
+        # Tentativa de acesso sem token.
+        response_sem_token = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados
+        )
+
+        assert response_sem_token.status_code == 401
+
+        conexao.assert_not_called()
+def test_professor_nao_pode_cadastrar_diagnostico_em_cenario_de_outro_usuario(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchone.return_value = None
+
+    dados = {
+        "descricao": "Falha na fonte de alimentação",
+        "correto": True,
+        "explicacao": "A fonte apresenta defeito."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 404
+
+    assert response.get_json() == {
+        "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+    }
+
+    connection.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_nao_permitir_dois_diagnosticos_corretos_no_cenario(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+
+    cursor.fetchone.return_value = {
+        "id": 5,
+        "diagnosticos_corretos": 1
+    }
+
+    dados = {
+        "descricao": "Falha na memória RAM",
+        "correto": True,
+        "explicacao": "A memória apresenta defeito."
+    }
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 409
+
+    assert response.get_json() == {
+        "erro": "Este cenário já possui um diagnóstico correto."
+    }
+
+    # Apenas a consulta do cenário deve ter sido executada.
+    assert cursor.execute.call_count == 1
+
+    connection.commit.assert_not_called()
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_cadastrar_diagnostico_com_dados_invalidos(client):
+
+    with patch("app.get_connection") as conexao:
+
+        # Campo correto com tipo inválido.
+        response_tipo = client.post(
+            "/cenarios/5/diagnosticos",
+            json={
+                "descricao": "Falha na fonte",
+                "correto": "sim",
+                "explicacao": "A fonte apresenta defeito."
+            },
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+        assert response_tipo.status_code == 400
+
+        assert response_tipo.get_json() == {
+            "erro": "Informe corretamente a descrição, o status e a explicação do diagnóstico."
+        }
+
+        # Descrição vazia.
+        response_descricao = client.post(
+            "/cenarios/5/diagnosticos",
+            json={
+                "descricao": "   ",
+                "correto": False,
+                "explicacao": "Explicação do diagnóstico."
+            },
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+        assert response_descricao.status_code == 400
+
+        assert response_descricao.get_json() == {
+            "erro": "Preencha a descrição e a explicação do diagnóstico."
+        }
+
+        conexao.assert_not_called()
+def test_cadastrar_diagnostico_sem_conexao(client):
+    dados = {
+        "descricao": "Falha na fonte de alimentação",
+        "correto": True,
+        "explicacao": "A fonte apresenta defeito."
+    }
+
+    with patch("app.get_connection", return_value=None):
+        response = client.post(
+            "/cenarios/5/diagnosticos",
+            json=dados,
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 500
+
+    assert response.get_json() == {
+        "erro": "Não foi possível conectar ao banco de dados."
+    }
+def test_listar_cenarios_professor_com_sucesso(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+
+    cursor.fetchall.return_value = [
+        {
+            "id": 10,
+            "titulo": "Computador apresenta tela azul",
+            "descricao": "O computador apresenta uma tela azul.",
+            "categoria": "Hardware",
+            "dificuldade": "medio",
+            "ativo": 1,
+            "criado_em": "2026-12-25 10:00:00",
+            "total_acoes": 4,
+            "total_dicas": 4,
+            "total_diagnosticos": 4
+        }
+    ]
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.get(
+            "/professor/cenarios",
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 200
+
+    dados = response.get_json()
+    cenarios = dados["cenarios"]
+
+    assert len(cenarios) == 1
+    assert cenarios[0]["id"] == 10
+    assert cenarios[0]["titulo"] == "Computador apresenta tela azul"
+    assert cenarios[0]["ativo"] is True
+    assert cenarios[0]["total_acoes"] == 4
+    assert cenarios[0]["total_dicas"] == 4
+    assert cenarios[0]["total_diagnosticos"] == 4
+
+    parametros = cursor.execute.call_args.args[1]
+    assert parametros == (2,)
+
+    sql = cursor.execute.call_args.args[0]
+    assert "c.criado_por = %s" in sql
+
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_listar_cenarios_professor_sem_cenarios(client):
+    connection = MagicMock()
+    cursor = MagicMock()
+
+    connection.cursor.return_value = cursor
+    cursor.fetchall.return_value = []
+
+    with patch("app.get_connection", return_value=connection):
+        response = client.get(
+            "/professor/cenarios",
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "cenarios": []
+    }
+
+    cursor.close.assert_called_once()
+    connection.close.assert_called_once()
+def test_aluno_nao_pode_listar_cenarios_professor(client):
+    with patch("app.get_connection") as conexao:
+        response = client.get(
+            "/professor/cenarios",
+            headers=gerar_headers(1, tipo="aluno")
+        )
+
+    assert response.status_code == 403
+
+    assert response.get_json() == {
+        "erro": "Acesso permitido apenas para professores."
+    }
+
+    conexao.assert_not_called()
+def test_listar_cenarios_professor_sem_token(client):
+    response = client.get("/professor/cenarios")
+
+    assert response.status_code == 401
+def test_listar_cenarios_professor_sem_conexao(client):
+    with patch("app.get_connection", return_value=None):
+        response = client.get(
+            "/professor/cenarios",
+            headers=gerar_headers(2, tipo="professor")
+        )
+
+    assert response.status_code == 500
+
+    assert response.get_json() == {
+        "erro": "Não foi possível conectar ao banco de dados."
+    }

@@ -41,6 +41,7 @@ const router = useRouter()
 const {
   autenticado,
   usuario,
+  ehProfessor,
   encerrarSessao
 } = useAuth()
 /**
@@ -96,21 +97,31 @@ function sair() {
 
         </template>
 
-        <template v-else>
+       <template v-else>
 
-          <span class="usuario-saudacao">
-            Olá, {{ usuario?.nome_usuario || 'Usuário' }}
-          </span>
+  <!-- Acesso exclusivo para professores -->
+  <RouterLink
+    v-if="ehProfessor"
+    to="/professor"
+    class="navegacao-link"
+    active-class="rota-ativa"
+  >
+    Área do professor
+  </RouterLink>
 
-          <button
-            type="button"
-            class="navegacao-link navegacao-sair"
-            @click="sair"
-          >
-            Sair
-          </button>
+  <span class="usuario-saudacao">
+    Olá, {{ usuario?.nome_usuario || 'Usuário' }}
+  </span>
 
-        </template>
+  <button
+    type="button"
+    class="navegacao-link navegacao-sair"
+    @click="sair"
+  >
+    Sair
+  </button>
+
+</template>
 
       </nav>
 

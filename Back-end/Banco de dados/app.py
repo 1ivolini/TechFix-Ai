@@ -19,7 +19,7 @@ Principais responsabilidades:
 import os
 from pathlib import Path
 from datetime import timedelta
-
+from functools import wraps
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from mysql.connector import Error, IntegrityError
@@ -30,6 +30,7 @@ from flask_jwt_extended import (
     create_access_token,
     jwt_required,
     get_jwt_identity,
+    get_jwt,
 )
 
 from database import get_connection
@@ -78,7 +79,32 @@ app.config["JWT_SECRET_KEY"] = jwt_secret_key
 app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=2)
 
 jwt = JWTManager(app)
+# -----------------------------------------------------------------------------
+# Controle de acesso para professores
+# -----------------------------------------------------------------------------
 
+def professor_required(func):
+    """
+    Restringe o acesso à rota para usuários com perfil de professor.
+
+    Primeiro verifica se existe um token JWT válido.
+    Depois verifica o tipo de usuário armazenado no token.
+    """
+
+    @wraps(func)
+    @jwt_required()
+    def verificar_permissao(*args, **kwargs):
+
+        dados_token = get_jwt()
+
+        if dados_token.get("tipo") != "professor":
+            return jsonify({
+                "erro": "Acesso permitido apenas para professores."
+            }), 403
+
+        return func(*args, **kwargs)
+
+    return verificar_permissao
 # Versões dos documentos utilizados no cadastro.
 # Valores provisórios para testes durante o desenvolvimento.
 VERSAO_TERMOS = os.getenv("TERMOS_VERSAO", "rascunho-1")
@@ -551,8 +577,661 @@ def listar_cenarios():
             cursor.close()
 
         connection.close()
+# -----------------------------------------------------------------------------
+# Cadastrar cenário
+# -----------------------------------------------------------------------------
 
+@app.route("/cenarios", methods=["POST"])
+@professor_required
+def cadastrar_cenario():
+    """
+    Cadastra um novo cenário criado pelo professor autenticado.
 
+    O identificador do professor é obtido pelo token JWT
+    e armazenado no campo criado_por.
+    """
+
+    dados = request.get_json(silent=True)
+
+    if not isinstance(dados, dict):
+        return jsonify({
+            "erro": "Envie os dados em formato JSON."
+        }), 400
+
+    titulo = dados.get("titulo")
+    descricao = dados.get("descricao")
+    categoria = dados.get("categoria")
+    dificuldade = dados.get("dificuldade")
+
+    # Validar os campos obrigatórios.
+    if not all(
+        isinstance(valor, str)
+        for valor in [titulo, descricao, categoria, dificuldade]
+    ):
+        return jsonify({
+            "erro": "Todos os campos são obrigatórios."
+        }), 400
+
+    # Remover espaços desnecessários.
+    titulo = titulo.strip()
+    descricao = descricao.strip()
+    categoria = categoria.strip()
+    dificuldade = dificuldade.strip().lower()
+
+    if not titulo or not descricao or not categoria or not dificuldade:
+        return jsonify({
+            "erro": "Preencha todos os campos."
+        }), 400
+
+    # Validar os limites de caracteres.
+    if len(titulo) > 150 or len(categoria) > 100:
+        return jsonify({
+            "erro": "O título ou a categoria ultrapassa o tamanho permitido."
+        }), 400
+
+    # Validar o nível de dificuldade.
+    dificuldades_validas = ["facil", "medio", "dificil"]
+
+    if dificuldade not in dificuldades_validas:
+        return jsonify({
+            "erro": "Informe uma dificuldade válida: facil, medio ou dificil."
+        }), 400
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            INSERT INTO cenario (
+                titulo,
+                descricao,
+                categoria,
+                dificuldade,
+                criado_por
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                titulo,
+                descricao,
+                categoria,
+                dificuldade,
+                usuario_id
+            )
+        )
+
+        cenario_id = cursor.lastrowid
+
+        connection.commit()
+
+        return jsonify({
+            "mensagem": "Cenário cadastrado com sucesso!",
+            "cenario": {
+                "id": cenario_id,
+                "titulo": titulo,
+                "descricao": descricao,
+                "categoria": categoria,
+                "dificuldade": dificuldade,
+                "ativo": True,
+                "criado_por": usuario_id
+            }
+        }), 201
+
+    except Error:
+        connection.rollback()
+
+        app.logger.exception("Erro ao cadastrar cenário")
+
+        return jsonify({
+            "erro": "Não foi possível cadastrar o cenário."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+# -----------------------------------------------------------------------------
+# Cadastrar ação de investigação
+# -----------------------------------------------------------------------------
+
+@app.route(
+    "/cenarios/<int:cenario_id>/acoes",
+    methods=["POST"]
+)
+@professor_required
+def cadastrar_acao(cenario_id):
+    """
+    Cadastra uma investigação em um cenário pertencente
+    ao professor autenticado.
+    """
+
+    dados = request.get_json(silent=True)
+
+    if not isinstance(dados, dict):
+        return jsonify({
+            "erro": "Envie os dados em formato JSON."
+        }), 400
+
+    descricao = dados.get("descricao")
+    resultado = dados.get("resultado")
+    relevante = dados.get("relevante")
+    pontos = dados.get("pontos")
+
+    # Validar os tipos dos campos.
+    if (
+        not isinstance(descricao, str)
+        or not isinstance(resultado, str)
+        or type(relevante) is not bool
+        or type(pontos) is not int
+    ):
+        return jsonify({
+            "erro": "Informe corretamente todos os campos da investigação."
+        }), 400
+
+    descricao = descricao.strip()
+    resultado = resultado.strip()
+
+    if not descricao or not resultado:
+        return jsonify({
+            "erro": "Preencha a descrição e o resultado da investigação."
+        }), 400
+
+    if len(descricao) > 255:
+        return jsonify({
+            "erro": "A descrição ultrapassa o tamanho permitido."
+        }), 400
+
+    if pontos < 0:
+        return jsonify({
+            "erro": "A pontuação não pode ser negativa."
+        }), 400
+
+    # Investigações irrelevantes não concedem pontos.
+    if not relevante and pontos != 0:
+        return jsonify({
+            "erro": "Investigações irrelevantes devem possuir zero pontos."
+        }), 400
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # Verificar se o cenário pertence ao professor.
+        cursor.execute(
+            """
+            SELECT id
+            FROM cenario
+            WHERE id = %s
+              AND criado_por = %s
+              AND ativo = TRUE
+            """,
+            (cenario_id, usuario_id)
+        )
+
+        cenario = cursor.fetchone()
+
+        if cenario is None:
+            return jsonify({
+                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+            }), 404
+
+        # Cadastrar a investigação.
+        cursor.execute(
+            """
+            INSERT INTO acao (
+                cenario_id,
+                descricao,
+                resultado,
+                relevante,
+                pontos
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                cenario_id,
+                descricao,
+                resultado,
+                relevante,
+                pontos
+            )
+        )
+
+        acao_id = cursor.lastrowid
+
+        connection.commit()
+
+        return jsonify({
+            "mensagem": "Investigação cadastrada com sucesso!",
+            "acao": {
+                "id": acao_id,
+                "cenario_id": cenario_id,
+                "descricao": descricao,
+                "resultado": resultado,
+                "relevante": relevante,
+                "pontos": pontos
+            }
+        }), 201
+
+    except Error:
+        connection.rollback()
+
+        app.logger.exception("Erro ao cadastrar investigação")
+
+        return jsonify({
+            "erro": "Não foi possível cadastrar a investigação."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+# -----------------------------------------------------------------------------
+# Cadastrar dica progressiva
+# -----------------------------------------------------------------------------
+
+@app.route(
+    "/cenarios/<int:cenario_id>/dicas",
+    methods=["POST"]
+)
+@professor_required
+def cadastrar_dica(cenario_id):
+    """
+    Cadastra uma dica progressiva em um cenário pertencente
+    ao professor autenticado.
+
+    As dicas devem ser cadastradas em ordem crescente,
+    começando pelo nível 1.
+    """
+
+    dados = request.get_json(silent=True)
+
+    if not isinstance(dados, dict):
+        return jsonify({
+            "erro": "Envie os dados em formato JSON."
+        }), 400
+
+    nivel = dados.get("nivel")
+    texto = dados.get("texto")
+
+    # Validar os tipos dos campos.
+    if type(nivel) is not int or not isinstance(texto, str):
+        return jsonify({
+            "erro": "Informe corretamente o nível e o texto da dica."
+        }), 400
+
+    texto = texto.strip()
+
+    if not texto:
+        return jsonify({
+            "erro": "Preencha o texto da dica."
+        }), 400
+
+    # O nível precisa estar dentro do limite do campo TINYINT UNSIGNED.
+    if nivel < 1 or nivel > 255:
+        return jsonify({
+            "erro": "Informe um nível entre 1 e 255."
+        }), 400
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # Verificar se o cenário pertence ao professor
+        # e identificar o próximo nível disponível.
+        cursor.execute(
+            """
+            SELECT
+                c.id,
+                COALESCE(MAX(d.nivel), 0) + 1 AS proximo_nivel
+            FROM cenario AS c
+            LEFT JOIN dica AS d
+                ON d.cenario_id = c.id
+            WHERE c.id = %s
+              AND c.criado_por = %s
+              AND c.ativo = TRUE
+            GROUP BY c.id
+            """,
+            (cenario_id, usuario_id)
+        )
+
+        cenario = cursor.fetchone()
+
+        if cenario is None:
+            return jsonify({
+                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+            }), 404
+
+        # Garantir que as dicas sejam cadastradas em sequência.
+        proximo_nivel = int(cenario["proximo_nivel"])
+
+        if nivel != proximo_nivel:
+            return jsonify({
+                "erro": f"A próxima dica deve possuir o nível {proximo_nivel}."
+            }), 409
+
+        # Cadastrar a dica.
+        cursor.execute(
+            """
+            INSERT INTO dica (
+                cenario_id,
+                nivel,
+                texto
+            )
+            VALUES (%s, %s, %s)
+            """,
+            (cenario_id, nivel, texto)
+        )
+
+        dica_id = cursor.lastrowid
+
+        connection.commit()
+
+        return jsonify({
+            "mensagem": "Dica cadastrada com sucesso!",
+            "dica": {
+                "id": dica_id,
+                "cenario_id": cenario_id,
+                "nivel": nivel,
+                "texto": texto
+            }
+        }), 201
+
+    except IntegrityError:
+        connection.rollback()
+
+        return jsonify({
+            "erro": "Já existe uma dica cadastrada com este nível."
+        }), 409
+
+    except Error:
+        connection.rollback()
+
+        app.logger.exception("Erro ao cadastrar dica")
+
+        return jsonify({
+            "erro": "Não foi possível cadastrar a dica."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+
+# -----------------------------------------------------------------------------
+# Cadastrar diagnóstico
+# -----------------------------------------------------------------------------
+
+@app.route(
+    "/cenarios/<int:cenario_id>/diagnosticos",
+    methods=["POST"]
+)
+@professor_required
+def cadastrar_diagnostico(cenario_id):
+    """
+    Cadastra uma alternativa de diagnóstico em um cenário
+    pertencente ao professor autenticado.
+
+    Cada cenário pode possuir somente um diagnóstico correto.
+    """
+
+    dados = request.get_json(silent=True)
+
+    if not isinstance(dados, dict):
+        return jsonify({
+            "erro": "Envie os dados em formato JSON."
+        }), 400
+
+    descricao = dados.get("descricao")
+    correto = dados.get("correto")
+    explicacao = dados.get("explicacao")
+
+    # Validar os tipos dos campos.
+    if (
+        not isinstance(descricao, str)
+        or type(correto) is not bool
+        or not isinstance(explicacao, str)
+    ):
+        return jsonify({
+            "erro": "Informe corretamente a descrição, o status e a explicação do diagnóstico."
+        }), 400
+
+    descricao = descricao.strip()
+    explicacao = explicacao.strip()
+
+    if not descricao or not explicacao:
+        return jsonify({
+            "erro": "Preencha a descrição e a explicação do diagnóstico."
+        }), 400
+
+    if len(descricao) > 255:
+        return jsonify({
+            "erro": "A descrição ultrapassa o tamanho permitido."
+        }), 400
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # Verificar se o cenário pertence ao professor
+        # e consultar a quantidade de diagnósticos corretos.
+        cursor.execute(
+            """
+            SELECT
+                c.id,
+                COUNT(
+                    CASE WHEN d.correto = TRUE THEN 1 END
+                ) AS diagnosticos_corretos
+            FROM cenario AS c
+            LEFT JOIN diagnostico AS d
+                ON d.cenario_id = c.id
+            WHERE c.id = %s
+              AND c.criado_por = %s
+              AND c.ativo = TRUE
+            GROUP BY c.id
+            """,
+            (cenario_id, usuario_id)
+        )
+
+        cenario = cursor.fetchone()
+
+        if cenario is None:
+            return jsonify({
+                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
+            }), 404
+
+        # Impedir mais de um diagnóstico correto.
+        if correto and cenario["diagnosticos_corretos"] > 0:
+            return jsonify({
+                "erro": "Este cenário já possui um diagnóstico correto."
+            }), 409
+
+        # Cadastrar o diagnóstico.
+        cursor.execute(
+            """
+            INSERT INTO diagnostico (
+                cenario_id,
+                descricao,
+                correto,
+                explicacao
+            )
+            VALUES (%s, %s, %s, %s)
+            """,
+            (
+                cenario_id,
+                descricao,
+                correto,
+                explicacao
+            )
+        )
+
+        diagnostico_id = cursor.lastrowid
+
+        connection.commit()
+
+        return jsonify({
+            "mensagem": "Diagnóstico cadastrado com sucesso!",
+            "diagnostico": {
+                "id": diagnostico_id,
+                "cenario_id": cenario_id,
+                "descricao": descricao,
+                "correto": correto,
+                "explicacao": explicacao
+            }
+        }), 201
+
+    except Error:
+        connection.rollback()
+
+        app.logger.exception("Erro ao cadastrar diagnóstico")
+
+        return jsonify({
+            "erro": "Não foi possível cadastrar o diagnóstico."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+# -----------------------------------------------------------------------------
+# Listar cenários do professor
+# -----------------------------------------------------------------------------
+
+@app.route("/professor/cenarios", methods=["GET"])
+@professor_required
+def listar_cenarios_professor():
+    """
+    Lista os cenários cadastrados pelo professor autenticado.
+
+    Retorna também a quantidade de ações, dicas e diagnósticos
+    cadastrados em cada cenário.
+    """
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                c.id,
+                c.titulo,
+                c.descricao,
+                c.categoria,
+                c.dificuldade,
+                c.ativo,
+                c.criado_em,
+
+                (
+                    SELECT COUNT(*)
+                    FROM acao AS a
+                    WHERE a.cenario_id = c.id
+                ) AS total_acoes,
+
+                (
+                    SELECT COUNT(*)
+                    FROM dica AS d
+                    WHERE d.cenario_id = c.id
+                ) AS total_dicas,
+
+                (
+                    SELECT COUNT(*)
+                    FROM diagnostico AS dg
+                    WHERE dg.cenario_id = c.id
+                ) AS total_diagnosticos
+
+            FROM cenario AS c
+
+            WHERE c.criado_por = %s
+
+            ORDER BY c.criado_em DESC, c.id DESC
+            """,
+            (usuario_id,)
+        )
+
+        cenarios = cursor.fetchall()
+
+        # Preparar os valores para o JSON.
+        for cenario in cenarios:
+            cenario["ativo"] = bool(cenario["ativo"])
+            cenario["total_acoes"] = int(cenario["total_acoes"])
+            cenario["total_dicas"] = int(cenario["total_dicas"])
+            cenario["total_diagnosticos"] = int(
+                cenario["total_diagnosticos"]
+            )
+
+        return jsonify({
+            "cenarios": cenarios
+        }), 200
+
+    except Exception:
+        app.logger.exception(
+            "Erro ao consultar cenários do professor"
+        )
+
+        return jsonify({
+            "erro": "Não foi possível consultar os cenários."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
 @app.route("/cenarios/<int:cenario_id>", methods=["GET"])
 def consultar_cenario(cenario_id):
     """

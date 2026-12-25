@@ -44,7 +44,11 @@ const erro = ref('')
 
 // Verificar se existe um token armazenado.
 const autenticado = computed(() => Boolean(token.value))
+// Identificar o tipo de usuário autenticado.
+const tipoUsuario = computed(() => usuario.value?.tipo || null)
 
+// Verificar se o usuário possui perfil de professor.
+const ehProfessor = computed(() => tipoUsuario.value === 'professor')
 /**
  * Armazena os dados da autenticação na sessão do navegador.
  *
@@ -161,14 +165,16 @@ function limparErro() {
  */
 export function useAuth() {
   return {
-    token,
-    usuario,
-    autenticado,
-    carregando,
-    erro,
-    login,
-    cadastrar,
-    encerrarSessao,
-    limparErro
-  }
+  token,
+  usuario,
+  autenticado,
+  tipoUsuario,
+  ehProfessor,
+  carregando,
+  erro,
+  login,
+  cadastrar,
+  encerrarSessao,
+  limparErro
+}
 }

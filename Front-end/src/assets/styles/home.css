@@ -913,8 +913,61 @@ a:focus-visible {
     color: #b91c1c;
 }
 /* Histórico de tentativas */
+/* Accordion principal do histórico */
 .desempenho-home-historico {
   margin-top: 35px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background-color: #ffffff;
+}
+
+/* Cabeçalho clicável */
+.desempenho-home-historico-cabecalho {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 20px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.desempenho-home-historico-cabecalho::-webkit-details-marker {
+  display: none;
+}
+
+.desempenho-home-historico-cabecalho::after {
+  content: '+';
+  font-size: 24px;
+  color: #334155;
+}
+
+.desempenho-home-historico[open]
+.desempenho-home-historico-cabecalho::after {
+  content: '−';
+}
+
+.desempenho-home-historico-cabecalho h3 {
+  margin: 0 0 7px;
+  color: #1e293b;
+  font-size: 18px;
+}
+
+.desempenho-home-historico-cabecalho p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.desempenho-home-historico-cabecalho span {
+  color: #64748b;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Conteúdo exibido ao expandir */
+.desempenho-home-historico-conteudo {
+  padding: 0 20px 20px;
 }
 
 .desempenho-home-tentativa {
