@@ -23,7 +23,22 @@ import {
 } from '../services/authService.js'
 
 // Recuperar o token salvo na sessão.
-const token = ref(sessionStorage.getItem('token') || '')
+// Valores inválidos gravados por engano (ex.: as strings
+// "undefined" ou "null") não contam como sessão: são
+// removidos para não prender o usuário num estado fantasma.
+const tokenSalvo = sessionStorage.getItem('token')
+
+const tokenValido =
+  typeof tokenSalvo === 'string' &&
+  tokenSalvo.trim() !== '' &&
+  tokenSalvo !== 'undefined' &&
+  tokenSalvo !== 'null'
+
+if (!tokenValido && tokenSalvo) {
+  sessionStorage.removeItem('token')
+}
+
+const token = ref(tokenValido ? tokenSalvo : '')
 
 // Recuperar os dados do usuário com segurança.
 const usuarioSalvo = sessionStorage.getItem('usuario')
@@ -32,6 +47,16 @@ let dadosUsuario = null
 
 try {
   dadosUsuario = usuarioSalvo ? JSON.parse(usuarioSalvo) : null
+
+  // O usuário salvo precisa ser um objeto; qualquer outro
+  // formato é descartado junto com a chave da sessão.
+  if (
+    dadosUsuario !== null &&
+    (typeof dadosUsuario !== 'object' || Array.isArray(dadosUsuario))
+  ) {
+    dadosUsuario = null
+    sessionStorage.removeItem('usuario')
+  }
 } catch {
   sessionStorage.removeItem('usuario')
 }
@@ -58,13 +83,36 @@ const ehProfessor = computed(() => tipoUsuario.value === 'professor')
  * @param {Object} dados Dados retornados pela API de autenticação.
  * @param {string} dados.token Token JWT gerado pelo backend.
  * @param {Object} dados.usuario Informações do usuário autenticado.
+ * @throws {Error} Quando a resposta vem em formato inesperado
+ * (token ou usuário inválidos); nesse caso nada é salvo.
  */
 function salvarSessao(dados) {
-  token.value = dados.token
-  usuario.value = dados.usuario
+  // Validar o formato antes de salvar: sem isso, uma resposta
+  // inesperada da API gravaria a string "undefined" como token
+  // (que é truthy) e criaria uma sessão fantasma permanente.
+  const tokenRecebido = dados?.token
+  const usuarioRecebido = dados?.usuario
 
-  sessionStorage.setItem('token', dados.token)
-  sessionStorage.setItem('usuario', JSON.stringify(dados.usuario))
+  const sessaoValida =
+    typeof tokenRecebido === 'string' &&
+    tokenRecebido.trim() !== '' &&
+    tokenRecebido !== 'undefined' &&
+    tokenRecebido !== 'null' &&
+    usuarioRecebido !== null &&
+    typeof usuarioRecebido === 'object' &&
+    !Array.isArray(usuarioRecebido)
+
+  if (!sessaoValida) {
+    throw new Error(
+      'Não foi possível concluir o login: a resposta do servidor veio em formato inesperado. Tente novamente.'
+    )
+  }
+
+  token.value = tokenRecebido
+  usuario.value = usuarioRecebido
+
+  sessionStorage.setItem('token', tokenRecebido)
+  sessionStorage.setItem('usuario', JSON.stringify(usuarioRecebido))
 }
 /**
  * Realiza a autenticação de um usuário no TECHFIX AI.

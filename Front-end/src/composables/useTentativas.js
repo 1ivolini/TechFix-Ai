@@ -79,6 +79,11 @@ const respostasDiagnostico = ref([])
   const carregando = ref(false)
   const registrandoAcao = ref(false)
   const erro = ref('')
+
+  // Contador de sequência das restaurações de tentativa:
+  // ao navegar rápido entre casos, a resposta de uma carga
+  // antiga é descartada em vez de sobrescrever a atual.
+  let sequenciaRestauracao = 0
 /**
  * Verifica se o usuário possui uma sessão autenticada.
  *
@@ -189,6 +194,9 @@ async function buscarTentativaPorCenario(cenarioId) {
  * as informações anteriormente registradas pelo aluno.
  *
  * @param {number|string} tentativaId Identificador da tentativa.
+ * @param {number|string} [cenarioIdEsperado] Cenário da URL:
+ * quando informado, a tentativa restaurada precisa pertencer
+ * a esse cenário, senão a restauração é recusada.
  *
  * @returns {Promise<Object>} Dados recuperados da tentativa,
  * incluindo cenário, investigações, dicas e respostas.
@@ -196,7 +204,11 @@ async function buscarTentativaPorCenario(cenarioId) {
  * @throws {Error} Caso ocorra uma falha na autenticação
  * ou na recuperação dos dados.
  */
- async function restaurarTentativa(tentativaId) {
+ async function restaurarTentativa(tentativaId, cenarioIdEsperado) {
+  // Registrar esta carga como a mais recente; respostas de
+  // cargas anteriores serão descartadas ao chegar.
+  const sequenciaAtual = ++sequenciaRestauracao
+
   erro.value = ''
   erroDica.value = ''
   erroDiagnostico.value = ''
@@ -216,6 +228,33 @@ async function buscarTentativaPorCenario(cenarioId) {
         tentativaId,
         token.value
       )
+
+      // Navegação rápida entre casos: se uma restauração mais
+      // nova já começou, esta resposta é antiga e não deve
+      // sobrescrever o estado da tela atual.
+      if (sequenciaAtual !== sequenciaRestauracao) {
+        return resultado
+      }
+
+      if (!resultado?.tentativa) {
+        throw new Error(
+          'Não foi possível recuperar os dados da tentativa.'
+        )
+      }
+
+      // Conferir se a tentativa pertence ao cenário da URL:
+      // sem isso, uma URL montada à mão mistura a tela de um
+      // caso com o progresso/pontos de outro.
+      if (
+        cenarioIdEsperado !== undefined &&
+        cenarioIdEsperado !== null &&
+        Number(resultado.tentativa.cenario_id) !==
+          Number(cenarioIdEsperado)
+      ) {
+        throw new Error(
+          'Esta tentativa pertence a outro estudo de caso. Volte para a página inicial e abra o caso pela lista de desafios.'
+        )
+      }
 
       tentativa.value = resultado.tentativa
 
@@ -257,11 +296,16 @@ respostasDiagnostico.value = respostas
       return resultado
 
     } catch (error) {
-      erro.value = error.message
+      // Erro de carga antiga não apaga o estado da carga atual.
+      if (sequenciaAtual === sequenciaRestauracao) {
+        erro.value = error.message
+      }
       throw error
 
     } finally {
-      carregando.value = false
+      if (sequenciaAtual === sequenciaRestauracao) {
+        carregando.value = false
+      }
     }
   }
 
@@ -282,6 +326,12 @@ respostasDiagnostico.value = respostas
  * ou no registro da investigação.
  */
   async function registrarAcao(tentativaId, acaoId) {
+    // Trava síncrona contra duplo clique: registrandoAcao é
+    // ligado antes de qualquer await e desligado no finally.
+    if (registrandoAcao.value) {
+      throw new Error('Aguarde a investigação atual terminar.')
+    }
+
     erro.value = ''
 
     verificarAutenticacao()
@@ -325,6 +375,12 @@ respostasDiagnostico.value = respostas
  * ou na solicitação da dica.
  */
   async function solicitarDica(tentativaId) {
+    // Trava síncrona contra duplo clique: carregandoDica é
+    // ligado antes de qualquer await e desligado no finally.
+    if (carregandoDica.value) {
+      throw new Error('Aguarde a dica atual ser carregada.')
+    }
+
     erroDica.value = ''
 
     carregandoDica.value = true
@@ -372,6 +428,12 @@ respostasDiagnostico.value = respostas
  * ou na avaliação do diagnóstico.
  */
   async function avaliarDiagnostico(tentativaId, diagnosticoId) {
+    // Trava síncrona contra duplo clique: avaliandoDiagnostico
+    // é ligado antes de qualquer await e desligado no finally.
+    if (avaliandoDiagnostico.value) {
+      throw new Error('Aguarde a avaliação atual terminar.')
+    }
+
     erroDiagnostico.value = ''
     resultadoDiagnostico.value = null
 

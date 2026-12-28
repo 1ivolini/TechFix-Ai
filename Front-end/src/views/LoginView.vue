@@ -21,13 +21,19 @@
  * aceitouTermos: registra o estado de confirmação dos termos.
  * modalTermosAberto: controla a abertura da janela dos termos.
  */
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth.js'
 
 const router = useRouter()
 
 const { login, carregando, erro, limparErro } = useAuth()
+
+// O erro de autenticação é compartilhado com a tela de
+// cadastro: limpar ao abrir para não mostrar erro antigo.
+onMounted(() => {
+  limparErro()
+})
 
 const nome_usuario = ref('')
 const senha = ref('')

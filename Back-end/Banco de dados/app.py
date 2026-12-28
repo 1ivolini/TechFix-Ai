@@ -17,6 +17,8 @@ Principais responsabilidades:
     - Recuperar o histórico das tentativas.
 """
 import os
+import threading
+import time
 from pathlib import Path
 from datetime import timedelta
 from functools import wraps
@@ -29,6 +31,7 @@ from flask_jwt_extended import (
     JWTManager,
     create_access_token,
     jwt_required,
+    verify_jwt_in_request,
     get_jwt_identity,
     get_jwt,
 )
@@ -79,6 +82,82 @@ app.config["JWT_SECRET_KEY"] = jwt_secret_key
 app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=2)
 
 jwt = JWTManager(app)
+
+# -----------------------------------------------------------------------------
+# Proteção do login contra enumeração e força bruta
+# -----------------------------------------------------------------------------
+
+# Hash fictício (pré-computado, mesmo algoritmo/custo dos hashes reais
+# gerados pelo Werkzeug). Quando o nome de usuário não existe, o login
+# verifica a senha contra este hash mesmo assim, para o tempo de
+# resposta ser parecido com o de uma senha errada de usuário real e
+# não entregar, pelo relógio, se o usuário existe.
+HASH_FICTICIO_LOGIN = (
+    "scrypt:32768:8:1$OdGSmC2Tl9HevCAd$"
+    "10a1db6647622ce4c1ac64558f87d42035ccad77d484bdee713a4eb9b0f570c0049"
+    "ebfa568d629a01299c85851767cfdf96907ce6f06a32161c665cfaae22ece"
+)
+
+# Rate-limit simples do login: no máximo 10 falhas em 5 minutos por
+# combinação de IP + nome de usuário; depois disso, 429 até as falhas
+# saírem da janela. Um login com sucesso limpa o contador.
+#
+# É um contador em memória, por processo: reinicia junto com o
+# servidor e não é compartilhado entre processos/workers. Para o
+# porte atual (um processo só) isso basta; se um dia houver vários
+# workers, o contador precisa ir para um armazenamento compartilhado.
+LIMITE_FALHAS_LOGIN = 10
+JANELA_FALHAS_LOGIN_SEGUNDOS = 5 * 60
+
+_falhas_login = {}
+_falhas_login_lock = threading.Lock()
+
+
+def _chave_falhas_login(nome_usuario):
+    """Chave do rate-limit: IP de origem + nome de usuário."""
+    ip = request.remote_addr or "sem-ip"
+    return (ip, nome_usuario.strip().lower())
+
+
+def _login_bloqueado(chave):
+    """Diz se a chave já estourou o limite de falhas na janela."""
+    agora = time.monotonic()
+
+    with _falhas_login_lock:
+        falhas = [
+            instante
+            for instante in _falhas_login.get(chave, [])
+            if agora - instante < JANELA_FALHAS_LOGIN_SEGUNDOS
+        ]
+
+        if falhas:
+            _falhas_login[chave] = falhas
+        else:
+            _falhas_login.pop(chave, None)
+
+        return len(falhas) >= LIMITE_FALHAS_LOGIN
+
+
+def _registrar_falha_login(chave):
+    """Registra uma falha de login para a chave."""
+    agora = time.monotonic()
+
+    with _falhas_login_lock:
+        falhas = [
+            instante
+            for instante in _falhas_login.get(chave, [])
+            if agora - instante < JANELA_FALHAS_LOGIN_SEGUNDOS
+        ]
+        falhas.append(agora)
+        _falhas_login[chave] = falhas
+
+
+def _limpar_falhas_login(chave):
+    """Limpa o contador de falhas após um login com sucesso."""
+    with _falhas_login_lock:
+        _falhas_login.pop(chave, None)
+
+
 # -----------------------------------------------------------------------------
 # Controle de acesso para professores
 # -----------------------------------------------------------------------------
@@ -87,8 +166,18 @@ def professor_required(func):
     """
     Restringe o acesso à rota para usuários com perfil de professor.
 
-    Primeiro verifica se existe um token JWT válido.
-    Depois verifica o tipo de usuário armazenado no token.
+    Primeiro verifica se existe um token JWT válido e se a claim
+    "tipo" do token é "professor" (sem consultar o banco: aluno
+    continua barrado de imediato). Depois confirma no banco se o
+    usuário ainda existe e se o tipo ATUAL dele continua sendo
+    professor — a claim do token fica congelada por até 2 horas,
+    então um professor rebaixado ou excluído não pode continuar
+    com acesso só porque o token antigo dizia "professor".
+
+    Códigos HTTP:
+        401: Usuário do token não existe mais no banco.
+        403: Token de aluno ou usuário rebaixado para aluno.
+        500: Erro de conexão ou consulta ao banco de dados.
     """
 
     @wraps(func)
@@ -102,9 +191,141 @@ def professor_required(func):
                 "erro": "Acesso permitido apenas para professores."
             }), 403
 
+        try:
+            usuario_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify({
+                "erro": "Acesso permitido apenas para professores."
+            }), 403
+
+        connection = get_connection()
+
+        if connection is None:
+            return jsonify({
+                "erro": "Não foi possível conectar ao banco de dados."
+            }), 500
+
+        cursor = None
+
+        try:
+            cursor = connection.cursor(dictionary=True)
+
+            # Conferir existência e tipo atual do usuário no banco.
+            cursor.execute(
+                "SELECT Tipo AS tipo FROM usuario WHERE id = %s",
+                (usuario_id,),
+            )
+
+            usuario = cursor.fetchone()
+
+        except Error:
+            app.logger.exception(
+                "Erro ao verificar permissão de professor"
+            )
+
+            return jsonify({
+                "erro": "Não foi possível verificar a permissão."
+            }), 500
+
+        finally:
+            if cursor is not None:
+                cursor.close()
+
+            connection.close()
+
+        # Usuário excluído: o token não representa mais ninguém.
+        if usuario is None:
+            return jsonify({
+                "erro": "Usuário não encontrado."
+            }), 401
+
+        # Usuário rebaixado: o tipo atual no banco manda.
+        if usuario.get("tipo") != "professor":
+            return jsonify({
+                "erro": "Acesso permitido apenas para professores."
+            }), 403
+
         return func(*args, **kwargs)
 
     return verificar_permissao
+
+
+def professor_autenticado_id():
+    """
+    Retorna o id do professor autenticado, se houver token válido.
+
+    Usado nas rotas públicas de cenários: sem token, com token de
+    aluno ou com token inválido/expirado, retorna None e a rota
+    segue como pública (sem quebrar quem consulta sem login).
+    """
+
+    try:
+        verify_jwt_in_request(optional=True)
+    except Exception:
+        return None
+
+    usuario_id = get_jwt_identity()
+
+    if usuario_id is None or get_jwt().get("tipo") != "professor":
+        return None
+
+    return int(usuario_id)
+
+
+def _erro_posse_cenario(cenario, usuario_id):
+    """
+    Confere se o professor pode editar o conteúdo do cenário.
+
+    Retorna None quando pode editar, ou a resposta de erro pronta:
+        - cenário inexistente: 404;
+        - cenário de OUTRO professor: 403;
+        - cenário do próprio professor ou cenário do seed
+          (criado_por NULL, vindo do TechFixAI.sql): pode editar.
+
+    Os cenários do seed nascem sem dono; sem esta abertura, nenhum
+    professor conseguiria adicionar ação, dica ou diagnóstico neles.
+    """
+
+    if cenario is None:
+        return jsonify({
+            "erro": "Cenário não encontrado."
+        }), 404
+
+    criado_por = cenario.get("criado_por")
+
+    if criado_por is not None and criado_por != usuario_id:
+        return jsonify({
+            "erro": "Você não tem permissão para modificar este cenário."
+        }), 403
+
+    return None
+
+
+def _adotar_cenario_seed(cursor, cenario, usuario_id):
+    """
+    Adoção do cenário do seed na primeira edição.
+
+    Se o cenário ainda não tem dono (criado_por NULL, cenário do
+    seed), grava o professor que está editando como criado_por, na
+    mesma transação da edição. A partir daí o cenário é dele: outro
+    professor passa a receber 403 ao tentar editar. O WHERE com
+    criado_por IS NULL e o SELECT ... FOR UPDATE feito antes pelas
+    rotas evitam que dois professores adotem o mesmo cenário ao
+    mesmo tempo.
+    """
+
+    if cenario.get("criado_por") is None:
+        cursor.execute(
+            """
+            UPDATE cenario
+            SET criado_por = %s
+            WHERE id = %s
+              AND criado_por IS NULL
+            """,
+            (usuario_id, cenario["id"]),
+        )
+
+
 # Versões dos documentos utilizados no cadastro.
 # Valores provisórios para testes durante o desenvolvimento.
 VERSAO_TERMOS = os.getenv("TERMOS_VERSAO", "rascunho-1")
@@ -190,7 +411,8 @@ def cadastrar_usuario():
         - Verifica o aceite dos documentos.
         - Remove espaços desnecessários e normaliza o e-mail.
         - Verifica os limites de caracteres.
-        - Verifica se o nome de usuário já está cadastrado.
+        - Verifica se o nome de usuário ou o e-mail já estão cadastrados
+          (o e-mail é comparado sem diferenciar maiúsculas/minúsculas).
         - Gera o hash da senha.
         - Registra o usuário com o perfil inicial de aluno.
         - Registra os aceites dos documentos.
@@ -203,7 +425,7 @@ def cadastrar_usuario():
     Códigos HTTP:
         201: Usuário cadastrado com sucesso.
         400: Dados inválidos ou campos obrigatórios ausentes.
-        409: Nome de usuário já cadastrado.
+        409: Nome de usuário ou e-mail já cadastrado.
         500: Erro de conexão ou processamento no banco de dados.
     """
 
@@ -285,15 +507,34 @@ def cadastrar_usuario():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o nome de usuário já existe.
+        # Verificar se o nome de usuário ou o e-mail já existe.
+        # O e-mail é comparado em minúsculas dos dois lados, então
+        # "Aluno@Exemplo.com" e "aluno@exemplo.com" são o mesmo e-mail
+        # (a coluna também tem UNIQUE com collation case-insensitive).
         cursor.execute(
-            "SELECT id FROM usuario WHERE nome_usuario = %s",
-            (nome_usuario,),
+            """
+            SELECT id, nome_usuario, email
+            FROM usuario
+            WHERE nome_usuario = %s
+               OR LOWER(email) = LOWER(%s)
+            """,
+            (nome_usuario, email),
         )
 
-        if cursor.fetchone() is not None:
+        usuario_existente = cursor.fetchone()
+
+        if usuario_existente is not None:
+            nome_existente = (
+                usuario_existente.get("nome_usuario") or ""
+            ).lower()
+
+            if nome_existente == nome_usuario.lower():
+                return jsonify({
+                    "erro": "Este nome de usuário já está cadastrado.",
+                }), 409
+
             return jsonify({
-                "erro": "Este nome de usuário já está cadastrado.",
+                "erro": "Este e-mail já está cadastrado.",
             }), 409
 
         senha_hash = generate_password_hash(senha)
@@ -362,6 +603,13 @@ def cadastrar_usuario():
         connection.rollback()
 
         if erro.errno == 1062:
+            # Corrida entre a consulta e o INSERT: a UNIQUE que
+            # estourou pode ser a do nome de usuário ou a do e-mail.
+            if "email" in str(erro).lower():
+                return jsonify({
+                    "erro": "Este e-mail já está cadastrado.",
+                }), 409
+
             return jsonify({
                 "erro": "Este nome de usuário já está cadastrado.",
             }), 409
@@ -414,6 +662,8 @@ def login():
         200: Login realizado com sucesso.
         400: Dados inválidos ou campos obrigatórios ausentes.
         401: Nome de usuário ou senha incorretos.
+        429: Muitas falhas recentes para este IP + nome de usuário
+            (10 falhas em 5 minutos; ver rate-limit em memória).
         500: Erro de conexão ou processamento no banco de dados.
     """
     dados = request.get_json(silent=True)
@@ -438,6 +688,19 @@ def login():
             "erro": "Preencha todos os campos.",
         }), 400
 
+    # Rate-limit por IP + nome de usuário: quem já falhou 10 vezes
+    # nos últimos 5 minutos espera a janela passar, mesmo que agora
+    # acerte a senha.
+    chave_login = _chave_falhas_login(nome_usuario)
+
+    if _login_bloqueado(chave_login):
+        return jsonify({
+            "erro": (
+                "Muitas tentativas de login. Aguarde alguns minutos "
+                "e tente novamente."
+            ),
+        }), 429
+
     connection = get_connection()
 
     if connection is None:
@@ -461,13 +724,26 @@ def login():
 
         usuario = cursor.fetchone()
 
-        if (
-            usuario is None
-            or not check_password_hash(usuario["senha_hash"], senha)
-        ):
+        if usuario is None:
+            # Verificar um hash fictício para gastar o mesmo tempo
+            # de uma senha errada e não revelar, pelo tempo de
+            # resposta, que o usuário não existe.
+            check_password_hash(HASH_FICTICIO_LOGIN, senha)
+            senha_correta = False
+        else:
+            senha_correta = check_password_hash(
+                usuario["senha_hash"], senha
+            )
+
+        if not senha_correta:
+            _registrar_falha_login(chave_login)
+
             return jsonify({
                 "erro": "Nome de usuário ou senha incorretos.",
             }), 401
+
+        # Login com sucesso limpa o contador de falhas.
+        _limpar_falhas_login(chave_login)
 
         token = create_access_token(
             identity=str(usuario["id"]),
@@ -514,6 +790,11 @@ def listar_cenarios():
     Realiza uma consulta ao banco de dados para recuperar
     os cenários que estão habilitados para utilização.
 
+    A rota continua pública: visitante e aluno veem somente
+    cenários ativos. Se quem consulta é um professor autenticado,
+    ele vê também os próprios rascunhos (cenários inativos criados
+    por ele); rascunhos de outros professores continuam ocultos.
+
     Método HTTP:
         GET
 
@@ -522,7 +803,8 @@ def listar_cenarios():
 
     Processamento:
         - Estabelece uma conexão com o banco de dados.
-        - Consulta os cenários cujo campo ativo está habilitado.
+        - Consulta os cenários cujo campo ativo está habilitado
+          (e, para professor autenticado, os próprios rascunhos).
         - Organiza os resultados pelo identificador do cenário.
         - Retorna os dados encontrados em formato JSON.
         - Encerra o cursor e a conexão com o banco de dados.
@@ -535,6 +817,10 @@ def listar_cenarios():
         200: Consulta realizada com sucesso.
         500: Erro de conexão ou consulta ao banco de dados.
     """
+    # Identificar professor autenticado, se houver token válido.
+    # Sem token (ou com token de aluno), a consulta é a pública.
+    professor_id = professor_autenticado_id()
+
     connection = get_connection()
 
     if connection is None:
@@ -547,20 +833,39 @@ def listar_cenarios():
     try:
         cursor = connection.cursor(dictionary=True)
 
-        cursor.execute(
-            """
-            SELECT
-                id,
-                titulo,
-                descricao,
-                categoria,
-                dificuldade,
-                ativo
-            FROM cenario
-            WHERE ativo = TRUE
-            ORDER BY id
-            """
-        )
+        if professor_id is not None:
+            # Professor vê os ativos e também os próprios rascunhos.
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    titulo,
+                    descricao,
+                    categoria,
+                    dificuldade,
+                    ativo
+                FROM cenario
+                WHERE ativo = TRUE
+                   OR criado_por = %s
+                ORDER BY id
+                """,
+                (professor_id,),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    titulo,
+                    descricao,
+                    categoria,
+                    dificuldade,
+                    ativo
+                FROM cenario
+                WHERE ativo = TRUE
+                ORDER BY id
+                """
+            )
 
         cenarios = cursor.fetchall()
         return jsonify(cenarios), 200
@@ -589,6 +894,11 @@ def cadastrar_cenario():
 
     O identificador do professor é obtido pelo token JWT
     e armazenado no campo criado_por.
+
+    O cenário nasce como rascunho (ativo = FALSE): ele só fica
+    visível para os alunos depois de ativado pela rota
+    PATCH /cenarios/<cenario_id>/ativar, quando já tiver o
+    conteúdo mínimo (ações, dica e diagnósticos).
     """
 
     dados = request.get_json(silent=True)
@@ -623,10 +933,16 @@ def cadastrar_cenario():
             "erro": "Preencha todos os campos."
         }), 400
 
-    # Validar os limites de caracteres.
-    if len(titulo) > 150 or len(categoria) > 100:
+    # Validar os limites de caracteres. Título e categoria seguem o
+    # VARCHAR do schema (150/100); a descrição é TEXT no banco, então
+    # o teto de 2000 caracteres é só da API, para não aceitar texto
+    # gigante colado no formulário.
+    if len(titulo) > 150 or len(descricao) > 2000 or len(categoria) > 100:
         return jsonify({
-            "erro": "O título ou a categoria ultrapassa o tamanho permitido."
+            "erro": (
+                "O título, a descrição ou a categoria ultrapassa "
+                "o tamanho permitido."
+            )
         }), 400
 
     # Validar o nível de dificuldade.
@@ -658,15 +974,18 @@ def cadastrar_cenario():
                 descricao,
                 categoria,
                 dificuldade,
+                ativo,
                 criado_por
             )
-            VALUES (%s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 titulo,
                 descricao,
                 categoria,
                 dificuldade,
+                # Cenário novo nasce como rascunho (inativo).
+                0,
                 usuario_id
             )
         )
@@ -677,13 +996,16 @@ def cadastrar_cenario():
 
         return jsonify({
             "mensagem": "Cenário cadastrado com sucesso!",
+            "ativo": False,
+            "status": "rascunho",
             "cenario": {
                 "id": cenario_id,
                 "titulo": titulo,
                 "descricao": descricao,
                 "categoria": categoria,
                 "dificuldade": dificuldade,
-                "ativo": True,
+                "ativo": False,
+                "status": "rascunho",
                 "criado_por": usuario_id
             }
         }), 201
@@ -713,8 +1035,9 @@ def cadastrar_cenario():
 @professor_required
 def cadastrar_acao(cenario_id):
     """
-    Cadastra uma investigação em um cenário pertencente
-    ao professor autenticado.
+    Cadastra uma investigação em um cenário do professor autenticado
+    ou em um cenário do seed (criado_por NULL, adotado na edição).
+    Cenário de outro professor retorna 403.
     """
 
     dados = request.get_json(silent=True)
@@ -748,14 +1071,19 @@ def cadastrar_acao(cenario_id):
             "erro": "Preencha a descrição e o resultado da investigação."
         }), 400
 
-    if len(descricao) > 255:
+    # Descrição segue o VARCHAR(255) do schema; o resultado é TEXT
+    # no banco, então o teto de 2000 caracteres é só da API.
+    if len(descricao) > 255 or len(resultado) > 2000:
         return jsonify({
-            "erro": "A descrição ultrapassa o tamanho permitido."
+            "erro": (
+                "A descrição ou o resultado ultrapassa "
+                "o tamanho permitido."
+            )
         }), 400
 
-    if pontos < 0:
+    if pontos < 0 or pontos > 100:
         return jsonify({
-            "erro": "A pontuação não pode ser negativa."
+            "erro": "Informe uma pontuação entre 0 e 100."
         }), 400
 
     # Investigações irrelevantes não concedem pontos.
@@ -778,24 +1106,30 @@ def cadastrar_acao(cenario_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o cenário pertence ao professor.
+        # Verificar a posse do cenário, travando a linha dele
+        # (FOR UPDATE) até o fim da transação: isso serializa a
+        # adoção de um cenário do seed por dois professores.
+        # Não exige ativo: o rascunho precisa receber conteúdo
+        # antes de poder ser ativado.
         cursor.execute(
             """
-            SELECT id
+            SELECT id, criado_por
             FROM cenario
             WHERE id = %s
-              AND criado_por = %s
-              AND ativo = TRUE
+            FOR UPDATE
             """,
-            (cenario_id, usuario_id)
+            (cenario_id,)
         )
 
         cenario = cursor.fetchone()
 
-        if cenario is None:
-            return jsonify({
-                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
-            }), 404
+        erro_posse = _erro_posse_cenario(cenario, usuario_id)
+
+        if erro_posse is not None:
+            return erro_posse
+
+        # Cenário do seed: o professor adota o cenário nesta edição.
+        _adotar_cenario_seed(cursor, cenario, usuario_id)
 
         # Cadastrar a investigação.
         cursor.execute(
@@ -859,8 +1193,9 @@ def cadastrar_acao(cenario_id):
 @professor_required
 def cadastrar_dica(cenario_id):
     """
-    Cadastra uma dica progressiva em um cenário pertencente
-    ao professor autenticado.
+    Cadastra uma dica progressiva em um cenário do professor
+    autenticado ou em um cenário do seed (criado_por NULL, adotado
+    na edição). Cenário de outro professor retorna 403.
 
     As dicas devem ser cadastradas em ordem crescente,
     começando pelo nível 1.
@@ -889,10 +1224,17 @@ def cadastrar_dica(cenario_id):
             "erro": "Preencha o texto da dica."
         }), 400
 
-    # O nível precisa estar dentro do limite do campo TINYINT UNSIGNED.
-    if nivel < 1 or nivel > 255:
+    # O jogo trabalha com poucos níveis de dica (os seeds usam 1 a 4);
+    # o teto da API é 10, bem abaixo do TINYINT UNSIGNED do banco.
+    if nivel < 1 or nivel > 10:
         return jsonify({
-            "erro": "Informe um nível entre 1 e 255."
+            "erro": "Informe um nível entre 1 e 10."
+        }), 400
+
+    # O texto é TEXT no banco; o teto de 1000 caracteres é só da API.
+    if len(texto) > 1000:
+        return jsonify({
+            "erro": "O texto da dica ultrapassa o tamanho permitido."
         }), 400
 
     usuario_id = int(get_jwt_identity())
@@ -909,38 +1251,47 @@ def cadastrar_dica(cenario_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o cenário pertence ao professor
-        # e identificar o próximo nível disponível.
+        # Verificar a posse do cenário, travando a linha dele
+        # (FOR UPDATE) até o fim da transação: além de serializar a
+        # adoção de um cenário do seed, a trava impede duas dicas
+        # simultâneas de calcularem o mesmo próximo nível.
         cursor.execute(
             """
-            SELECT
-                c.id,
-                COALESCE(MAX(d.nivel), 0) + 1 AS proximo_nivel
-            FROM cenario AS c
-            LEFT JOIN dica AS d
-                ON d.cenario_id = c.id
-            WHERE c.id = %s
-              AND c.criado_por = %s
-              AND c.ativo = TRUE
-            GROUP BY c.id
+            SELECT id, criado_por
+            FROM cenario
+            WHERE id = %s
+            FOR UPDATE
             """,
-            (cenario_id, usuario_id)
+            (cenario_id,)
         )
 
         cenario = cursor.fetchone()
 
-        if cenario is None:
-            return jsonify({
-                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
-            }), 404
+        erro_posse = _erro_posse_cenario(cenario, usuario_id)
+
+        if erro_posse is not None:
+            return erro_posse
+
+        # Identificar o próximo nível disponível.
+        cursor.execute(
+            """
+            SELECT COALESCE(MAX(nivel), 0) + 1 AS proximo_nivel
+            FROM dica
+            WHERE cenario_id = %s
+            """,
+            (cenario_id,)
+        )
+
+        proximo_nivel = int(cursor.fetchone()["proximo_nivel"])
 
         # Garantir que as dicas sejam cadastradas em sequência.
-        proximo_nivel = int(cenario["proximo_nivel"])
-
         if nivel != proximo_nivel:
             return jsonify({
                 "erro": f"A próxima dica deve possuir o nível {proximo_nivel}."
             }), 409
+
+        # Cenário do seed: o professor adota o cenário nesta edição.
+        _adotar_cenario_seed(cursor, cenario, usuario_id)
 
         # Cadastrar a dica.
         cursor.execute(
@@ -1002,8 +1353,9 @@ def cadastrar_dica(cenario_id):
 @professor_required
 def cadastrar_diagnostico(cenario_id):
     """
-    Cadastra uma alternativa de diagnóstico em um cenário
-    pertencente ao professor autenticado.
+    Cadastra uma alternativa de diagnóstico em um cenário do
+    professor autenticado ou em um cenário do seed (criado_por
+    NULL, adotado na edição). Cenário de outro professor retorna 403.
 
     Cada cenário pode possuir somente um diagnóstico correto.
     """
@@ -1037,9 +1389,14 @@ def cadastrar_diagnostico(cenario_id):
             "erro": "Preencha a descrição e a explicação do diagnóstico."
         }), 400
 
-    if len(descricao) > 255:
+    # Descrição segue o VARCHAR(255) do schema; a explicação é TEXT
+    # no banco, então o teto de 2000 caracteres é só da API.
+    if len(descricao) > 255 or len(explicacao) > 2000:
         return jsonify({
-            "erro": "A descrição ultrapassa o tamanho permitido."
+            "erro": (
+                "A descrição ou a explicação ultrapassa "
+                "o tamanho permitido."
+            )
         }), 400
 
     usuario_id = int(get_jwt_identity())
@@ -1056,38 +1413,53 @@ def cadastrar_diagnostico(cenario_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se o cenário pertence ao professor
-        # e consultar a quantidade de diagnósticos corretos.
+        # Verificar a posse do cenário, travando a linha dele
+        # (FOR UPDATE) até o fim da transação. A trava reforça a
+        # checagem de "exatamente 1 diagnóstico correto": dois
+        # cadastros simultâneos de diagnóstico correto no mesmo
+        # cenário passam um de cada vez, e o segundo enxerga o
+        # correto já gravado pelo primeiro. Também serializa a
+        # adoção de um cenário do seed.
         cursor.execute(
             """
-            SELECT
-                c.id,
-                COUNT(
-                    CASE WHEN d.correto = TRUE THEN 1 END
-                ) AS diagnosticos_corretos
-            FROM cenario AS c
-            LEFT JOIN diagnostico AS d
-                ON d.cenario_id = c.id
-            WHERE c.id = %s
-              AND c.criado_por = %s
-              AND c.ativo = TRUE
-            GROUP BY c.id
+            SELECT id, criado_por
+            FROM cenario
+            WHERE id = %s
+            FOR UPDATE
             """,
-            (cenario_id, usuario_id)
+            (cenario_id,)
         )
 
         cenario = cursor.fetchone()
 
-        if cenario is None:
-            return jsonify({
-                "erro": "Cenário não encontrado ou você não tem permissão para modificá-lo."
-            }), 404
+        erro_posse = _erro_posse_cenario(cenario, usuario_id)
+
+        if erro_posse is not None:
+            return erro_posse
+
+        # Consultar a quantidade de diagnósticos corretos.
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS diagnosticos_corretos
+            FROM diagnostico
+            WHERE cenario_id = %s
+              AND correto = TRUE
+            """,
+            (cenario_id,)
+        )
+
+        diagnosticos_corretos = int(
+            cursor.fetchone()["diagnosticos_corretos"]
+        )
 
         # Impedir mais de um diagnóstico correto.
-        if correto and cenario["diagnosticos_corretos"] > 0:
+        if correto and diagnosticos_corretos > 0:
             return jsonify({
                 "erro": "Este cenário já possui um diagnóstico correto."
             }), 409
+
+        # Cenário do seed: o professor adota o cenário nesta edição.
+        _adotar_cenario_seed(cursor, cenario, usuario_id)
 
         # Cadastrar o diagnóstico.
         cursor.execute(
@@ -1232,6 +1604,235 @@ def listar_cenarios_professor():
             cursor.close()
 
         connection.close()
+
+
+# -----------------------------------------------------------------------------
+# Ativar cenário (sair do rascunho)
+# -----------------------------------------------------------------------------
+
+@app.route(
+    "/cenarios/<int:cenario_id>/ativar",
+    methods=["PATCH"]
+)
+@professor_required
+def ativar_cenario(cenario_id):
+    """
+    Ativa um cenário em rascunho do professor autenticado.
+
+    Cenário do seed (criado_por NULL) também pode ser ativado: se
+    ele já está ativo, a resposta é 200 sem alterar nada
+    (idempotente, sem adoção); se está inativo, ativar conta como
+    primeira edição e o professor adota o cenário (criado_por).
+    Cenário de outro professor retorna 403.
+
+    O cenário só pode ser ativado quando já possui o conteúdo
+    mínimo para ser jogável:
+        - pelo menos 2 ações de investigação;
+        - pelo menos 1 dica;
+        - pelo menos 2 diagnósticos;
+        - exatamente 1 diagnóstico correto.
+
+    Método HTTP:
+        PATCH
+
+    Endpoint:
+        /cenarios/<cenario_id>/ativar
+
+    Returns:
+        Response: JSON com ativo=true e status="ativo".
+
+    Códigos HTTP:
+        200: Cenário ativado com sucesso.
+        400: Conteúdo mínimo incompleto (a mensagem diz o que falta).
+        401: Token JWT ausente ou inválido.
+        403: Usuário não é professor ou o cenário é de outro professor.
+        404: Cenário não encontrado.
+        500: Erro de conexão ou consulta ao banco de dados.
+    """
+
+    usuario_id = int(get_jwt_identity())
+
+    connection = get_connection()
+
+    if connection is None:
+        return jsonify({
+            "erro": "Não foi possível conectar ao banco de dados."
+        }), 500
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor(dictionary=True)
+
+        # Verificar se o cenário existe e quem é o dono, travando a
+        # linha (FOR UPDATE) até o fim da transação.
+        cursor.execute(
+            """
+            SELECT id, criado_por, ativo
+            FROM cenario
+            WHERE id = %s
+            FOR UPDATE
+            """,
+            (cenario_id,)
+        )
+
+        cenario = cursor.fetchone()
+
+        if cenario is None:
+            return jsonify({
+                "erro": "Cenário não encontrado."
+            }), 404
+
+        # Outro professor não ativa; cenário do seed (NULL) pode.
+        if (
+            cenario.get("criado_por") is not None
+            and cenario["criado_por"] != usuario_id
+        ):
+            return jsonify({
+                "erro": "Você não tem permissão para ativar este cenário."
+            }), 403
+
+        # Contar o conteúdo já cadastrado no cenário.
+        cursor.execute(
+            """
+            SELECT
+                (
+                    SELECT COUNT(*)
+                    FROM acao
+                    WHERE cenario_id = %s
+                ) AS total_acoes,
+                (
+                    SELECT COUNT(*)
+                    FROM dica
+                    WHERE cenario_id = %s
+                ) AS total_dicas,
+                (
+                    SELECT COUNT(*)
+                    FROM diagnostico
+                    WHERE cenario_id = %s
+                ) AS total_diagnosticos,
+                (
+                    SELECT COUNT(*)
+                    FROM diagnostico
+                    WHERE cenario_id = %s
+                      AND correto = TRUE
+                ) AS diagnosticos_corretos
+            """,
+            (cenario_id, cenario_id, cenario_id, cenario_id)
+        )
+
+        contagens = cursor.fetchone()
+
+        total_acoes = int(contagens["total_acoes"])
+        total_dicas = int(contagens["total_dicas"])
+        total_diagnosticos = int(contagens["total_diagnosticos"])
+        diagnosticos_corretos = int(
+            contagens["diagnosticos_corretos"]
+        )
+
+        # Já ativo (inclusive cenário do seed): ativar de novo é
+        # idempotente — responde 200 sem alterar nada e, no caso do
+        # seed, sem adotar o cenário só por esta chamada.
+        if cenario.get("ativo"):
+            return jsonify({
+                "mensagem": "Cenário já estava ativo.",
+                "id": cenario_id,
+                "cenario_id": cenario_id,
+                "ativo": True,
+                "status": "ativo",
+                "cenario": {
+                    "id": cenario_id,
+                    "ativo": True,
+                    "status": "ativo",
+                    "total_acoes": total_acoes,
+                    "total_dicas": total_dicas,
+                    "total_diagnosticos": total_diagnosticos,
+                },
+            }), 200
+
+        # Listar o que falta para o cenário ficar jogável.
+        faltas = []
+
+        if total_acoes < 2:
+            faltas.append(
+                f"pelo menos 2 ações de investigação "
+                f"(atual: {total_acoes})"
+            )
+
+        if total_dicas < 1:
+            faltas.append(
+                f"pelo menos 1 dica (atual: {total_dicas})"
+            )
+
+        if total_diagnosticos < 2:
+            faltas.append(
+                f"pelo menos 2 diagnósticos "
+                f"(atual: {total_diagnosticos})"
+            )
+
+        if diagnosticos_corretos != 1:
+            faltas.append(
+                f"exatamente 1 diagnóstico correto "
+                f"(atual: {diagnosticos_corretos})"
+            )
+
+        if faltas:
+            return jsonify({
+                "erro": (
+                    "Cenário incompleto para ativação. Falta: "
+                    + "; ".join(faltas)
+                    + "."
+                )
+            }), 400
+
+        # Ativar o cenário. Se era um cenário do seed inativo, o
+        # professor adota o cenário nesta ativação (criado_por);
+        # se já era dele, criado_por é regravado com o mesmo valor.
+        cursor.execute(
+            """
+            UPDATE cenario
+            SET ativo = TRUE,
+                criado_por = %s
+            WHERE id = %s
+              AND (criado_por = %s OR criado_por IS NULL)
+            """,
+            (usuario_id, cenario_id, usuario_id)
+        )
+
+        connection.commit()
+
+        return jsonify({
+            "mensagem": "Cenário ativado com sucesso!",
+            "id": cenario_id,
+            "cenario_id": cenario_id,
+            "ativo": True,
+            "status": "ativo",
+            "cenario": {
+                "id": cenario_id,
+                "ativo": True,
+                "status": "ativo",
+                "total_acoes": total_acoes,
+                "total_dicas": total_dicas,
+                "total_diagnosticos": total_diagnosticos,
+            },
+        }), 200
+
+    except Error:
+        connection.rollback()
+
+        app.logger.exception("Erro ao ativar cenário")
+
+        return jsonify({
+            "erro": "Não foi possível ativar o cenário."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+
+
 @app.route("/cenarios/<int:cenario_id>", methods=["GET"])
 def consultar_cenario(cenario_id):
     """
@@ -1249,9 +1850,14 @@ def consultar_cenario(cenario_id):
     Endpoint:
         /cenarios/<cenario_id>
 
+    A rota continua pública para cenários ativos (com ou sem
+    token). Cenário inativo (rascunho) só pode ser consultado
+    pelo professor dono; para os demais, responde 404, sem
+    revelar que o cenário existe.
+
     Processamento:
         - Estabelece uma conexão com o banco de dados.
-        - Verifica se o cenário existe e está ativo.
+        - Verifica se o cenário existe e pode ser consultado.
         - Consulta os dados básicos do cenário.
         - Recupera as opções de investigação disponíveis.
         - Consulta os níveis das dicas cadastradas.
@@ -1288,11 +1894,13 @@ def consultar_cenario(cenario_id):
         cursor = connection.cursor(dictionary=True)
 
         # Consultar os dados básicos do cenário.
+        # ativo e criado_por servem para barrar rascunho alheio.
         cursor.execute(
             """
-            SELECT id, titulo, descricao, categoria, dificuldade
+            SELECT id, titulo, descricao, categoria, dificuldade,
+                   ativo, criado_por
             FROM cenario
-            WHERE id = %s AND ativo = TRUE
+            WHERE id = %s
             """,
             (cenario_id,),
         )
@@ -1303,6 +1911,27 @@ def consultar_cenario(cenario_id):
             return jsonify({
                 "erro": "Cenário não encontrado.",
             }), 404
+
+        # Rascunho (inativo) só é consultável pelo professor dono.
+        # Para os demais, 404 como se o cenário não existisse.
+        esta_ativo = bool(cenario.get("ativo", True))
+
+        if not esta_ativo:
+            professor_id = professor_autenticado_id()
+            eh_dono = (
+                professor_id is not None
+                and cenario.get("criado_por") == professor_id
+            )
+
+            if not eh_dono:
+                return jsonify({
+                    "erro": "Cenário não encontrado.",
+                }), 404
+
+        # Não expor o dono; expor a situação do cenário.
+        cenario.pop("criado_por", None)
+        cenario["ativo"] = esta_ativo
+        cenario["status"] = "ativo" if esta_ativo else "rascunho"
 
         # Enviar somente as opções de investigação.
         # Resultado, relevância e pontuação são liberados após a ação.
@@ -1684,12 +2313,16 @@ def registrar_acao(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Verificar se a tentativa existe.
+        # Verificar se a tentativa existe, travando a linha dela
+        # (FOR UPDATE) até o fim da transação: registrar ação,
+        # pedir dica e finalizar na mesma tentativa passam um de
+        # cada vez, sem pontuação desatualizada por corrida.
         cursor.execute(
             """
             SELECT id, usuario_id, cenario_id, concluida
             FROM tentativa
             WHERE id = %s
+            FOR UPDATE
             """,
             (tentativa_id,),
         )
@@ -1816,6 +2449,9 @@ def solicitar_dica(tentativa_id):
     utilizado pelo aluno e registra sua solicitação no banco
     de dados.
 
+    Cada dica custa uma penalidade de 2 pontos, gravada em
+    dica_tentativa.penalidade e descontada na pontuação final.
+
     Parâmetros da rota:
         tentativa_id (int): Identificador da tentativa em andamento.
 
@@ -1832,7 +2468,8 @@ def solicitar_dica(tentativa_id):
         - Impede solicitações em tentativas já concluídas.
         - Identifica o próximo nível de dica disponível.
         - Recupera o texto da dica correspondente ao cenário.
-        - Registra a dica utilizada na tabela dica_tentativa.
+        - Registra a dica utilizada na tabela dica_tentativa,
+          com penalidade de 2 pontos.
         - Atualiza a quantidade de dicas utilizadas na tentativa.
         - Confirma a transação no banco de dados.
         - Retorna o conteúdo da dica disponibilizada.
@@ -1842,14 +2479,16 @@ def solicitar_dica(tentativa_id):
 
     Returns:
         Response: Resposta JSON contendo o identificador da tentativa,
-            o nível e o texto da dica disponibilizada.
+            o nível, o texto da dica disponibilizada e a penalidade
+            aplicada (2 pontos).
 
     Códigos HTTP:
         200: Dica disponibilizada com sucesso.
         401: Token JWT ausente ou inválido.
         403: Tentativa pertence a outro usuário.
         404: Tentativa não encontrada ou não existem mais dicas.
-        409: Tentativa já concluída.
+        409: Tentativa já concluída ou dica já solicitada
+            (duas solicitações simultâneas da mesma dica).
         500: Erro de conexão ou processamento no banco de dados.
     """
     connection = get_connection()
@@ -1864,11 +2503,15 @@ def solicitar_dica(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
+        # Travar a linha da tentativa (FOR UPDATE) até o fim da
+        # transação: duas dicas simultâneas passam uma de cada vez
+        # e a segunda calcula o próximo nível já atualizado.
         cursor.execute(
             """
             SELECT id, usuario_id, cenario_id, concluida
             FROM tentativa
             WHERE id = %s
+            FOR UPDATE
             """,
             (tentativa_id,),
         )
@@ -1923,12 +2566,17 @@ def solicitar_dica(tentativa_id):
                 "erro": "Não há mais dicas disponíveis para este cenário.",
             }), 404
 
+        # Cada dica custa 2 pontos (penalidade na pontuação final).
         cursor.execute(
             """
-            INSERT INTO dica_tentativa (tentativa_id, dica_id)
-            VALUES (%s, %s)
+            INSERT INTO dica_tentativa (
+                tentativa_id,
+                dica_id,
+                penalidade
+            )
+            VALUES (%s, %s, %s)
             """,
-            (tentativa_id, dica["id"]),
+            (tentativa_id, dica["id"], 2.00),
         )
 
         # Atualizar a quantidade de dicas utilizadas.
@@ -1952,7 +2600,18 @@ def solicitar_dica(tentativa_id):
             "tentativa_id": tentativa_id,
             "nivel": dica["nivel"],
             "texto": dica["texto"],
+            "penalidade": 2,
         }), 200
+
+    except IntegrityError:
+        # A UNIQUE (tentativa_id, dica_id) estourou: a mesma dica
+        # foi registrada por uma solicitação simultânea. Isso é
+        # conflito (409), não erro interno (500).
+        connection.rollback()
+
+        return jsonify({
+            "erro": "Esta dica já foi solicitada nesta tentativa.",
+        }), 409
 
     except Exception:
         connection.rollback()
@@ -1998,11 +2657,14 @@ def finalizar_tentativa(tentativa_id):
         - Consulta a tentativa informada.
         - Verifica se a tentativa pertence ao usuário autenticado.
         - Impede avaliações em tentativas já concluídas.
+        - Exige pelo menos 2 investigações registradas.
         - Verifica se o diagnóstico pertence ao cenário da tentativa.
         - Impede que uma alternativa seja respondida mais de uma vez.
         - Registra a resposta na tabela resposta_diagnostico.
-        - Aplica uma penalidade de 2 pontos para diagnósticos incorretos.
-        - Calcula a pontuação considerando as investigações e penalidades.
+        - Aplica uma penalidade de 5 pontos para diagnósticos incorretos.
+        - Calcula a pontuação como max(soma das ações - penalidades, 0),
+          somando as penalidades de diagnósticos errados (5 pontos cada)
+          e as das dicas utilizadas (2 pontos cada).
         - Impede que a pontuação final seja inferior a zero.
         - Conclui a tentativa somente quando o diagnóstico está correto.
         - Mantém a tentativa aberta quando o diagnóstico está incorreto.
@@ -2024,7 +2686,8 @@ def finalizar_tentativa(tentativa_id):
 
     Códigos HTTP:
         200: Diagnóstico avaliado com sucesso, correto ou incorreto.
-        400: Dados inválidos ou diagnóstico incompatível com o cenário.
+        400: Dados inválidos, diagnóstico incompatível com o cenário
+            ou menos de 2 investigações registradas.
         401: Token JWT ausente ou inválido.
         403: Tentativa pertence a outro usuário.
         404: Tentativa não encontrada.
@@ -2057,12 +2720,15 @@ def finalizar_tentativa(tentativa_id):
     try:
         cursor = connection.cursor(dictionary=True)
 
-        # Buscar a tentativa.
+        # Buscar a tentativa, travando a linha dela (FOR UPDATE)
+        # até o fim da transação: uma ação registrada ao mesmo
+        # tempo entra antes ou depois deste cálculo, nunca no meio.
         cursor.execute(
             """
             SELECT id, usuario_id, cenario_id, concluida
             FROM tentativa
             WHERE id = %s
+            FOR UPDATE
             """,
             (tentativa_id,),
         )
@@ -2085,6 +2751,26 @@ def finalizar_tentativa(tentativa_id):
             return jsonify({
                 "erro": "Esta tentativa já foi concluída.",
             }), 409
+
+        # Exigir investigação mínima antes de avaliar o diagnóstico.
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM acao_tentativa
+            WHERE tentativa_id = %s
+            """,
+            (tentativa_id,),
+        )
+
+        total_investigacoes = int(cursor.fetchone()["total"])
+
+        if total_investigacoes < 2:
+            return jsonify({
+                "erro": (
+                    "Realize pelo menos 2 investigações antes de "
+                    "finalizar a tentativa."
+                ),
+            }), 400
 
         # Verificar se o diagnóstico pertence ao cenário.
         cursor.execute(
@@ -2121,7 +2807,8 @@ def finalizar_tentativa(tentativa_id):
             }), 409
 
         acertou = bool(diagnostico["correto"])
-        penalidade = 0.00 if acertou else 2.00
+        # Diagnóstico errado custa 5 pontos.
+        penalidade = 0.00 if acertou else 5.00
 
         # Registrar a resposta.
         cursor.execute(
@@ -2149,14 +2836,23 @@ def finalizar_tentativa(tentativa_id):
 
         pontos_acoes = cursor.fetchone()["total"] or 0
 
-        # Somar as penalidades acumuladas.
+        # Somar as penalidades acumuladas: diagnósticos errados
+        # (5 pontos cada) e dicas utilizadas (2 pontos cada).
         cursor.execute(
             """
-            SELECT COALESCE(SUM(penalidade), 0) AS total
-            FROM resposta_diagnostico
-            WHERE tentativa_id = %s
+            SELECT
+                COALESCE((
+                    SELECT SUM(penalidade)
+                    FROM resposta_diagnostico
+                    WHERE tentativa_id = %s
+                ), 0)
+                + COALESCE((
+                    SELECT SUM(penalidade)
+                    FROM dica_tentativa
+                    WHERE tentativa_id = %s
+                ), 0) AS total
             """,
-            (tentativa_id,),
+            (tentativa_id, tentativa_id),
         )
 
         total_penalidades = cursor.fetchone()["total"] or 0
@@ -2457,7 +3153,8 @@ def consultar_desempenho_usuario():
 
     Códigos HTTP:
         200: Consulta realizada com sucesso.
-        401: Token JWT ausente ou inválido.
+        401: Token JWT ausente ou inválido, ou usuário do token
+            não existe mais no banco.
         500: Erro de conexão ou consulta ao banco.
     """
 
@@ -2474,6 +3171,18 @@ def consultar_desempenho_usuario():
 
     try:
         cursor = connection.cursor(dictionary=True)
+
+        # Conferir se o usuário do token ainda existe: token válido
+        # de usuário excluído não consulta desempenho de ninguém.
+        cursor.execute(
+            "SELECT id FROM usuario WHERE id = %s",
+            (usuario_id,),
+        )
+
+        if cursor.fetchone() is None:
+            return jsonify({
+                "erro": "Usuário não encontrado.",
+            }), 401
 
         # -------------------------------------------------------------
         # Consultar a pontuação e o progresso de cada cenário.

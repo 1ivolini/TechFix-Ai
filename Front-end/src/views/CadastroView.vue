@@ -15,7 +15,7 @@
  * @module CadastroView
  */
 <script setup>
-import { ref, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth.js'
 
@@ -28,6 +28,12 @@ const {
   erro,
   limparErro
 } = useAuth()
+
+// O erro de autenticação é compartilhado com a tela de
+// login: limpar ao abrir para não mostrar erro antigo.
+onMounted(() => {
+  limparErro()
+})
 
 // Dados do usuário.
 const nome = ref('')

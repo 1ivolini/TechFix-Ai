@@ -122,25 +122,29 @@ const indiceCasoAtual = computed(() => {
  * Determina o número sequencial do cenário atual
  * para apresentação ao usuário.
  *
- * @returns {number} Posição do cenário atual,
- * considerando a numeração iniciada em 1.
+ * @returns {number|null} Posição do cenário atual,
+ * considerando a numeração iniciada em 1, ou null
+ * quando a lista de cenários não foi carregada.
  */
 const numeroCasoAtual = computed(() => {
   return indiceCasoAtual.value >= 0
     ? indiceCasoAtual.value + 1
-    : 1
+    : null
 })
 
 /**
  * Obtém a quantidade de estudos de caso disponíveis.
  *
  * Utiliza a quantidade de cenários recuperada pela API.
- * Caso a lista ainda esteja vazia, utiliza 4 como valor padrão.
+ * Sem a lista, o total é desconhecido (null): nenhum
+ * número é afirmado na tela e o caso atual não é
+ * tratado como o último.
  *
- * @returns {number} Quantidade de cenários disponíveis.
+ * @returns {number|null} Quantidade de cenários disponíveis
+ * ou null quando a lista ainda não foi carregada.
  */
 const totalCenarios = computed(() => {
-  return cenariosDisponiveis.value.length || 4
+  return cenariosDisponiveis.value.length || null
 })
 /**
  * Calcula o percentual de progresso do aluno
@@ -149,10 +153,17 @@ const totalCenarios = computed(() => {
  * O cálculo considera a posição do cenário atual
  * e a quantidade total de cenários disponíveis.
  *
+ * Sem a lista de cenários, o progresso é desconhecido
+ * e o percentual apresentado é zero.
+ *
  * @returns {number} Percentual de progresso arredondado.
  */
 // Porcentagem da posição na sequência.
 const progressoCaso = computed(() => {
+  if (!totalCenarios.value || !numeroCasoAtual.value) {
+    return 0
+  }
+
   return Math.round(
     (numeroCasoAtual.value / totalCenarios.value) * 100
   )
@@ -168,14 +179,25 @@ const pontosInvestigacoes = computed(() => {
   )
 })
 
-// Somar todas as penalidades das respostas incorretas.
+// Somar as penalidades das respostas incorretas e das dicas.
+// Cada dica desconta 2 pontos; quando a dica restaurada não
+// traz a penalidade, o valor padrão da regra é utilizado.
 const penalidadesAcumuladas = computed(() => {
-  return respostasDiagnostico.value.reduce(
+  const penalidadesRespostas = respostasDiagnostico.value.reduce(
     (total, resposta) => {
       return total + Number(resposta.penalidade || 0)
     },
     0
   )
+
+  const penalidadesDicas = dicasSolicitadas.value.reduce(
+    (total, dica) => {
+      return total + Number(dica.penalidade ?? 2)
+    },
+    0
+  )
+
+  return penalidadesRespostas + penalidadesDicas
 })
 
 // Calcular a pontuação atual da tentativa.
@@ -186,8 +208,11 @@ const pontuacaoAtual = computed(() => {
   )
 })
 // Verificar se o aluno está no último estudo de caso.
+// Sem a lista de cenários, o total é desconhecido e o
+// caso atual nunca é considerado o último.
 const ultimoCasoAtual = computed(() => {
   return (
+    totalCenarios.value !== null &&
     indiceCasoAtual.value >= 0 &&
     indiceCasoAtual.value >= totalCenarios.value - 1
   )
@@ -199,6 +224,32 @@ const erro = ref('')
 // Estados das ações.
 const resultadoAcao = ref(null)
 const erroAcao = ref('')
+
+// Erro ao restaurar a tentativa (estado visível na tela,
+// com opção de tentar novamente ou voltar para a Home).
+const erroRestauracao = ref('')
+const carregandoRestauracao = ref(false)
+
+// Trava síncrona contra duplo clique nas operações do jogo
+// (investigar, pedir dica e avaliar diagnóstico): ligada
+// antes de qualquer await e desligada no finally.
+const operacaoEmAndamento = ref(false)
+
+// Contador de sequência das cargas de cenário/tentativa:
+// ao navegar rápido entre casos, respostas antigas são
+// descartadas em vez de sobrescrever a tela atual.
+let sequenciaCarga = 0
+
+// As ações do jogo ficam bloqueadas enquanto a tentativa
+// não foi restaurada com sucesso (carregando ou erro),
+// para a tela não fingir que está tudo bem.
+const acoesBloqueadas = computed(() => {
+  return (
+    carregandoRestauracao.value ||
+    Boolean(erroRestauracao.value) ||
+    !tentativa.value
+  )
+})
 /**
  * Identifica a imagem ilustrativa correspondente
  * ao estudo de caso atual.
@@ -223,12 +274,12 @@ const imagemCenario = computed(() => {
 
   // 1. Computador desliga sozinho.
   if (titulo.includes('desliga sozinho')) {
-    return '/images/casos/caso-computador-reinicia-sozinho.png'
+    return '/images/casos/caso-computador-desliga-sozinho.png'
   }
 
   // 2. Computador lento.
   if (titulo.includes('computador lento')) {
-    return '/images/casos/caso-computador-reinicia-sozinho.png'
+    return '/images/casos/caso-computador-lento.png'
   }
 
   // 3. Superaquecimento do computador.
@@ -238,7 +289,22 @@ const imagemCenario = computed(() => {
 
   // 4. Computador não liga.
   if (titulo.includes('nao liga')) {
-    return '/images/casos/caso-computador-reinicia-sozinho.png'
+    return '/images/casos/caso-computador-nao-liga.png'
+  }
+
+  // 5. Rede: conecta no Wi-Fi, mas não abre nenhum site.
+  if (titulo.includes('wi-fi') || titulo.includes('nenhum site')) {
+    return '/images/casos/caso-rede-wifi.png'
+  }
+
+  // 6. Sistema operacional: atualização trava e desfaz tudo.
+  if (titulo.includes('atualizacao')) {
+    return '/images/casos/caso-atualizacao-trava.png'
+  }
+
+  // 7. Segurança: antivírus desligado e sites estranhos.
+  if (titulo.includes('antivirus') || titulo.includes('sites estranhos')) {
+    return '/images/casos/caso-seguranca-adware.png'
   }
 
   // Cenários anteriores, caso ainda sejam utilizados.
@@ -247,7 +313,7 @@ const imagemCenario = computed(() => {
   }
 
   if (titulo.includes('video')) {
-    return '/images/casos/caso-computador-reinicia-sozinho.png'
+    return '/images/casos/caso-computador-sem-video.png'
   }
 
   return null
@@ -271,12 +337,18 @@ const imagemCenario = computed(() => {
  * @returns {Promise<void>} Finaliza após o processamento
  * dos dados do cenário.
  */
-async function carregarCenario() {
+async function carregarCenario(sequencia = sequenciaCarga) {
   carregando.value = true
   erro.value = ''
 
   try {
     const resultado = await consultarCenario(cenarioId.value)
+
+    // Resposta antiga (navegação rápida entre casos):
+    // descartar para não sobrescrever a tela atual.
+    if (sequencia !== sequenciaCarga) {
+      return
+    }
 
     cenario.value = resultado.cenario
     acoes.value = resultado.acoes
@@ -284,6 +356,10 @@ async function carregarCenario() {
     // Consultar a lista para atualizar o indicador de progresso.
 try {
   const respostaCenarios = await listarCenarios()
+
+  if (sequencia !== sequenciaCarga) {
+    return
+  }
 
   cenariosDisponiveis.value = Array.isArray(respostaCenarios)
     ? respostaCenarios
@@ -296,13 +372,20 @@ try {
   )
 }
   } catch (error) {
+    // Erro de carga antiga não apaga o estado da carga atual.
+    if (sequencia !== sequenciaCarga) {
+      return
+    }
+
     console.error('Erro ao carregar cenário:', error)
 
     erro.value =
       error.message || 'Não foi possível carregar o cenário.'
 
   } finally {
-    carregando.value = false
+    if (sequencia === sequenciaCarga) {
+      carregando.value = false
+    }
   }
 }
 
@@ -324,6 +407,13 @@ try {
  * da investigação.
  */
 async function investigarAcao(acao) {
+  // Trava síncrona contra duplo clique e bloqueio enquanto
+  // a tentativa não estiver restaurada com sucesso.
+  if (operacaoEmAndamento.value || acoesBloqueadas.value) {
+    return
+  }
+  operacaoEmAndamento.value = true
+
   erroAcao.value = ''
   resultadoAcao.value = null
 
@@ -340,6 +430,8 @@ async function investigarAcao(acao) {
 
     erroAcao.value =
       error.message || 'Não foi possível registrar a ação.'
+  } finally {
+    operacaoEmAndamento.value = false
   }
 }
 
@@ -357,7 +449,17 @@ async function investigarAcao(acao) {
  * da solicitação.
  */
 async function solicitarProximaDica() {
-  if (carregandoDica.value || registrandoAcao.value) return
+  // Trava síncrona contra duplo clique e bloqueio enquanto
+  // a tentativa não estiver restaurada com sucesso.
+  if (
+    operacaoEmAndamento.value ||
+    acoesBloqueadas.value ||
+    carregandoDica.value ||
+    registrandoAcao.value
+  ) {
+    return
+  }
+  operacaoEmAndamento.value = true
 
   erroDica.value = ''
 
@@ -366,6 +468,8 @@ async function solicitarProximaDica() {
 
   } catch (error) {
     console.error('Erro ao solicitar dica:', error)
+  } finally {
+    operacaoEmAndamento.value = false
   }
 }
 // Identificar o tipo de orientação de cada nível de dica.
@@ -403,13 +507,18 @@ function nomeNivelDica(nivel) {
  * da avaliação.
  */
 async function responderDiagnostico(diagnostico) {
+  // Trava síncrona contra duplo clique e bloqueio enquanto
+  // a tentativa não estiver restaurada com sucesso.
   if (
+    operacaoEmAndamento.value ||
+    acoesBloqueadas.value ||
     avaliandoDiagnostico.value ||
     tentativa.value?.concluida ||
     diagnosticosRespondidos.value.includes(Number(diagnostico.id))
   ) {
     return
   }
+  operacaoEmAndamento.value = true
 
   mensagemNavegacao.value = ''
 
@@ -427,17 +536,21 @@ async function responderDiagnostico(diagnostico) {
 
   } catch (error) {
     console.error('Erro ao avaliar diagnóstico:', error)
+  } finally {
+    operacaoEmAndamento.value = false
   }
 }
 /**
- * Verifica se a navegação anterior corresponde a outro
- * estudo de caso da aplicação.
+ * Fecha o modal de conclusão sem sair da tela.
  *
- * Utiliza o histórico de navegação do Vue Router para
- * identificar se o botão de retorno ao caso anterior
- * poderá ser disponibilizado.
+ * Apenas oculta o modal, permitindo revisar o resultado
+ * na própria simulação. As ações de refazer o desafio e
+ * avançar para o próximo caso continuam disponíveis na
+ * navegação da tela.
  */
-// Fechar o modal de conclusão e permitir revisar o resultado.
+function fecharModalConclusao() {
+  mostrarModalConclusao.value = false
+}
 /**
  * Cria uma nova tentativa para refazer o cenário atual.
  *
@@ -505,9 +618,23 @@ function atualizarDisponibilidadeCasoAnterior() {
  * dos dados da tentativa.
  */
 // Recuperar os dados da tentativa atual.
-async function restaurarTentativaAtual() {
+async function restaurarTentativaAtual(sequencia = sequenciaCarga) {
+  carregandoRestauracao.value = true
+  erroRestauracao.value = ''
+
   try {
-    const dados = await restaurarTentativa(tentativaId.value)
+    // Passar o cenário da URL para conferir se a tentativa
+    // realmente pertence a este caso (sem misturar casos).
+    const dados = await restaurarTentativa(
+      tentativaId.value,
+      cenarioId.value
+    )
+
+    // Resposta antiga (navegação rápida entre casos):
+    // descartar para não sobrescrever a tela atual.
+    if (sequencia !== sequenciaCarga) {
+      return
+    }
 
     // Reabrir o resumo caso a tentativa já esteja concluída.
     mostrarModalConclusao.value = Boolean(
@@ -515,11 +642,48 @@ async function restaurarTentativaAtual() {
     )
 
   } catch (error) {
+    if (sequencia !== sequenciaCarga) {
+      return
+    }
+
     console.error(
       'Erro ao recuperar a tentativa:',
       error
     )
+
+    // Estado de erro visível: nada de fingir "Em andamento".
+    // As ações ficam desabilitadas (acoesBloqueadas) e a tela
+    // oferece tentar novamente ou voltar para a Home. Isso
+    // também cobre a tentativa de outro cenário (URL manual).
+    erroRestauracao.value =
+      error.message ||
+      'Não foi possível recuperar os dados da sua tentativa.'
+    mostrarModalConclusao.value = false
+
+  } finally {
+    if (sequencia === sequenciaCarga) {
+      carregandoRestauracao.value = false
+    }
   }
+}
+
+/**
+ * Recarrega cenário e tentativa juntos.
+ *
+ * Utilizado pelo botão "Tentar novamente" das telas de
+ * erro: recarregar só o cenário deixaria a tentativa
+ * quebrada. A nova sequência descarta respostas antigas.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
+async function tentarNovamente() {
+  const sequencia = ++sequenciaCarga
+
+  await Promise.all([
+    carregarCenario(sequencia),
+    restaurarTentativaAtual(sequencia)
+  ])
 }
 /**
  * Retorna ao estudo de caso visitado anteriormente.
@@ -570,16 +734,24 @@ watch(
     erroAcao.value = ''
     mensagemNavegacao.value = ''
 
-    // Limpar as alternativas do cenário anterior.
+    // Limpar os dados do cenário anterior para não misturar
+    // casos enquanto o novo carrega.
+    cenario.value = null
+    acoes.value = []
     diagnosticos.value = []
+    erroRestauracao.value = ''
 
     // Atualizar a disponibilidade do botão anterior.
     atualizarDisponibilidadeCasoAnterior()
 
     // Carregar o cenário e restaurar sua tentativa.
+    // A sequência nova faz respostas de cargas anteriores
+    // serem descartadas ao navegar rápido entre casos.
+    const sequencia = ++sequenciaCarga
+
     await Promise.all([
-      carregarCenario(),
-      restaurarTentativaAtual()
+      carregarCenario(sequencia),
+      restaurarTentativaAtual(sequencia)
     ])
 
   },
@@ -723,11 +895,15 @@ function concluirJornada() {
   </span>
 
   <div class="nav-progresso-info">
-    <span>
+    <span v-if="totalCenarios">
       Caso {{ numeroCasoAtual }} de {{ totalCenarios }}
     </span>
 
-    <strong>{{ progressoCaso }}%</strong>
+    <span v-else>
+      Estudo de caso
+    </span>
+
+    <strong v-if="totalCenarios">{{ progressoCaso }}%</strong>
   </div>
 
   <div
@@ -736,7 +912,9 @@ function concluirJornada() {
     :aria-valuenow="progressoCaso"
     aria-valuemin="0"
     aria-valuemax="100"
-    :aria-label="`Caso ${numeroCasoAtual} de ${totalCenarios}`"
+    :aria-label="totalCenarios
+    ? `Caso ${numeroCasoAtual} de ${totalCenarios}`
+    : 'Progresso do estudo de caso'"
   >
     <span
       class="nav-progresso-preenchimento"
@@ -773,8 +951,7 @@ function concluirJornada() {
   registrandoAcao ||
   carregandoDica ||
   avaliandoDiagnostico ||
-  indiceCasoAtual < 0 ||
-  indiceCasoAtual >= totalCenarios - 1
+  ultimoCasoAtual
 "
     @click="irParaProximoCaso"
   >
@@ -813,14 +990,46 @@ function concluirJornada() {
         <button
           type="button"
           class="botao-investigar"
-          @click="carregarCenario"
+          :disabled="carregando || carregandoRestauracao"
+          @click="tentarNovamente"
         >
           Tentar novamente
         </button>
+
+        <RouterLink to="/" class="botao-investigar">
+          Voltar para a página inicial
+        </RouterLink>
       </div>
 
       <!-- Conteúdo do cenário -->
       <template v-else-if="cenario">
+
+        <!-- Erro ao restaurar a tentativa: ações bloqueadas -->
+        <div
+          v-if="erroRestauracao"
+          class="resultado-acao resultado-erro"
+          role="alert"
+        >
+          <p>{{ erroRestauracao }}</p>
+
+          <p>
+            As ações deste desafio estão bloqueadas até a
+            tentativa ser carregada corretamente.
+          </p>
+
+          <button
+            type="button"
+            class="botao-investigar"
+            :disabled="carregando || carregandoRestauracao"
+            @click="tentarNovamente"
+          >
+            Tentar novamente
+          </button>
+
+          <RouterLink to="/" class="botao-investigar">
+            Voltar para a página inicial
+          </RouterLink>
+        </div>
 
         <!--
   Apresentação do estudo de caso:
@@ -898,7 +1107,15 @@ function concluirJornada() {
     </div>
 
     <span class="desempenho-status">
-      {{ tentativa?.concluida ? 'Desafio concluído' : 'Em andamento' }}
+      {{
+        erroRestauracao
+          ? 'Tentativa não carregada'
+          : carregandoRestauracao || !tentativa
+            ? 'Carregando tentativa...'
+            : tentativa.concluida
+              ? 'Desafio concluído'
+              : 'Em andamento'
+      }}
     </span>
   </div>
 
@@ -994,6 +1211,7 @@ function concluirJornada() {
 
     <p>
       Solicite uma dica para encontrar pistas sobre o problema.
+      Cada dica desconta 2 pontos da sua pontuação.
     </p>
   </div>
 
@@ -1001,6 +1219,8 @@ function concluirJornada() {
     type="button"
     class="botao-dica"
    :disabled="
+  operacaoEmAndamento ||
+  acoesBloqueadas ||
   carregandoDica ||
   registrandoAcao ||
   avaliandoDiagnostico ||
@@ -1104,7 +1324,7 @@ function concluirJornada() {
         </div>
 
         <span class="dica-status">
-          RECEBIDA
+          RECEBIDA (-{{ dica.penalidade ?? 2 }} pts)
         </span>
 
       </div>
@@ -1151,6 +1371,8 @@ function concluirJornada() {
                 type="button"
                 class="botao-investigar"
                 :disabled="
+  operacaoEmAndamento ||
+  acoesBloqueadas ||
   registrandoAcao ||
   carregandoDica ||
   avaliandoDiagnostico ||
@@ -1279,6 +1501,8 @@ function concluirJornada() {
     <p>
       Com base nas suas investigações, escolha a alternativa que
       melhor explica o problema apresentado.
+      É preciso realizar pelo menos 2 investigações antes de
+      responder, e cada diagnóstico incorreto desconta 5 pontos.
     </p>
   </div>
 
@@ -1297,7 +1521,11 @@ function concluirJornada() {
         type="button"
         class="botao-diagnostico"
         :disabled="
+  operacaoEmAndamento ||
+  acoesBloqueadas ||
   avaliandoDiagnostico ||
+  registrandoAcao ||
+  carregandoDica ||
   tentativa?.concluida ||
   diagnosticosRespondidos.includes(Number(diagnostico.id))
 "

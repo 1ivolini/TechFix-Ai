@@ -29,6 +29,7 @@ import AppFooter from '../components/AppFooter.vue'
 import { useTentativas } from '../composables/useTentativas.js'
 import { useCenarios } from '../composables/useCenarios.js'
 import { useDesempenho } from '../composables/useDesempenho.js'
+import { useAuth } from '../composables/useAuth.js'
 const router = useRouter()
 // Referência para localizar a seção de cenários na página.
 const secaoCenarios = ref(null)
@@ -74,6 +75,16 @@ const {
   erroDesempenho,
   carregarDesempenho
 } = useDesempenho()
+
+// Saber se há um aluno logado: o painel de desempenho e o
+// início de um desafio exigem login; o visitante deslogado
+// recebe um convite para entrar em vez de cair num erro.
+const { autenticado } = useAuth()
+
+// Trava síncrona contra duplo clique ao iniciar um desafio:
+// ligada antes de qualquer await e desligada no finally,
+// para não criar tentativas duplicadas.
+const iniciandoDesafio = ref(false)
 /**
  * Atualiza as informações de desempenho do aluno.
  *
@@ -84,6 +95,12 @@ const {
  * @returns {Promise<void>}
  */
 async function atualizarDesempenho() {
+  // Visitante deslogado não consulta desempenho: a tela
+  // mostra o convite para fazer login.
+  if (!autenticado.value) {
+    return
+  }
+
   try {
     await carregarDesempenho()
 
@@ -175,7 +192,23 @@ onMounted(() => {
  * @returns {Promise<void>}
  */
 async function iniciarDesafio(cenarioId) {
+  // Trava síncrona contra duplo clique: o segundo clique é
+  // ignorado enquanto o primeiro ainda está em andamento,
+  // evitando criar tentativas duplicadas. A flag também é
+  // passada ao ScenarioSection para desabilitar o botão.
+  if (iniciandoDesafio.value) {
+    return
+  }
+  iniciandoDesafio.value = true
+
   try {
+    // Deslogado, o clique num caso leva para o login em vez
+    // de falhar em silêncio no console.
+    if (!autenticado.value) {
+      await router.push('/login')
+      return
+    }
+
     // Verificar se existe uma tentativa anterior.
     const consulta = await buscarTentativaPorCenario(cenarioId)
 
@@ -203,6 +236,8 @@ async function iniciarDesafio(cenarioId) {
 
   } catch (error) {
     console.error('Erro ao iniciar desafio:', error)
+  } finally {
+    iniciandoDesafio.value = false
   }
 }
 </script>
@@ -248,6 +283,7 @@ async function iniciarDesafio(cenarioId) {
     </div>
 
     <button
+      v-if="autenticado"
       type="button"
       class="desempenho-home-atualizar"
       :disabled="carregandoDesempenho"
@@ -257,9 +293,27 @@ async function iniciarDesafio(cenarioId) {
     </button>
   </div>
 
+  <!-- Visitante deslogado: convite para fazer login -->
+  <div
+    v-if="!autenticado"
+    class="desempenho-home-estado"
+  >
+    <p>
+      Faça login para acompanhar sua pontuação, os cenários
+      concluídos e o histórico das suas tentativas.
+    </p>
+
+    <RouterLink
+      to="/login"
+      class="desempenho-home-atualizar"
+    >
+      Fazer login
+    </RouterLink>
+  </div>
+
   <!-- Carregamento -->
   <div
-    v-if="carregandoDesempenho && !desempenho"
+    v-else-if="carregandoDesempenho && !desempenho"
     class="desempenho-home-estado"
   >
     Carregando suas informações de desempenho...
@@ -575,7 +629,7 @@ async function iniciarDesafio(cenarioId) {
     :erro="erro"
     :mostrar-cenarios="mostrarCenarios"
     :tentativa="tentativa"
-    :iniciando-tentativa="iniciandoTentativa"
+    :iniciando-tentativa="iniciandoTentativa || iniciandoDesafio"
     :erro-tentativa="erroTentativa"
     @tentar-novamente="explorarCenarios"
     @iniciar-desafio="iniciarDesafio"

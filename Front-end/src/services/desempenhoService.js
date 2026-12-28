@@ -15,7 +15,11 @@
  * @module desempenhoService
  */
 
-const API_URL = import.meta.env.VITE_API_URL
+import {
+  requisitarApi,
+  lerResultado,
+  lancarErroApi
+} from './apiHelper.js'
 
 /**
  * Consulta o desempenho geral do usuário autenticado.
@@ -38,18 +42,20 @@ export async function consultarDesempenho(token) {
     )
   }
 
-  const resposta = await fetch(`${API_URL}/desempenho`, {
+  const resposta = await requisitarApi(`/desempenho`, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${token}`
     }
   })
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível consultar o desempenho.'
+    lancarErroApi(
+      resposta,
+      resultado,
+      'Não foi possível consultar o desempenho.'
     )
   }
 

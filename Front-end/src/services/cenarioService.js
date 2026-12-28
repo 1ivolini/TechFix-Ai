@@ -14,7 +14,11 @@
  *
  * @module cenarioService
  */
-const API_URL = import.meta.env.VITE_API_URL
+import {
+  requisitarApi,
+  lerResultado,
+  lancarErroApi
+} from './apiHelper.js'
 /**
  * Consulta os estudos de caso disponíveis no TECHFIX AI.
  *
@@ -28,13 +32,15 @@ const API_URL = import.meta.env.VITE_API_URL
  * com sucesso.
  */
 export async function listarCenarios() {
-  const resposta = await fetch(`${API_URL}/cenarios`)
+  const resposta = await requisitarApi(`/cenarios`)
+
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error('Falha ao consultar a API.')
+    lancarErroApi(resposta, resultado, 'Falha ao consultar a API.')
   }
 
-  return await resposta.json()
+  return resultado
 }
 /**
  * Consulta os detalhes de um estudo de caso específico.
@@ -55,13 +61,15 @@ export async function listarCenarios() {
  * ou ocorra uma falha na comunicação com a API.
  */
 export async function consultarCenario(cenarioId) {
-  const resposta = await fetch(`${API_URL}/cenarios/${cenarioId}`)
+  const resposta = await requisitarApi(`/cenarios/${cenarioId}`)
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível consultar o cenário.'
+    lancarErroApi(
+      resposta,
+      resultado,
+      'Não foi possível consultar o cenário.'
     )
   }
 

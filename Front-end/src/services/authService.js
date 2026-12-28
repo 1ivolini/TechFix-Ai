@@ -13,7 +13,11 @@
  *
  * @module authService
  */
-const API_URL = import.meta.env.VITE_API_URL
+import {
+  requisitarApi,
+  lerResultado,
+  mensagemErroApi
+} from './apiHelper.js'
 
 /**
  * Envia dados para um endpoint da API Flask.
@@ -30,7 +34,7 @@ const API_URL = import.meta.env.VITE_API_URL
  * indicando falha na operação.
  */
 async function enviarDados(endpoint, dados) {
-  const resposta = await fetch(`${API_URL}${endpoint}`, {
+  const resposta = await requisitarApi(`${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
@@ -38,11 +42,17 @@ async function enviarDados(endpoint, dados) {
     body: JSON.stringify(dados)
   })
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
+    // Login e cadastro não tratam 401 como sessão expirada:
+    // aqui o 401 indica credenciais inválidas e o usuário
+    // deve permanecer na tela para tentar novamente.
     throw new Error(
-      resultado.erro || 'Não foi possível realizar a operação.'
+      mensagemErroApi(
+        resultado,
+        'Não foi possível realizar a operação.'
+      )
     )
   }
 

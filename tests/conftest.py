@@ -19,7 +19,7 @@ BACKEND_DIR = (
 
 sys.path.insert(0, str(BACKEND_DIR))
 
-import app as app_module
+import app as app_module  # noqa: E402
 
 
 @pytest.fixture
@@ -34,3 +34,19 @@ def client():
 
     with app_module.app.test_client() as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def limpar_rate_limit_login():
+    """
+    Zera o contador de falhas de login (em memória no app) antes de
+    cada teste, para as falhas de um teste não bloquearem o login
+    de outro teste que use o mesmo IP + nome de usuário.
+    """
+    with app_module._falhas_login_lock:
+        app_module._falhas_login.clear()
+
+    yield
+
+    with app_module._falhas_login_lock:
+        app_module._falhas_login.clear()

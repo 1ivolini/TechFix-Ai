@@ -1,0 +1,35 @@
+# TechFix AI — arquivos que não vão para o repositório
+
+# Segredos e configuração local (nunca versionar o .env de verdade)
+.env
+.env.*
+!.env.example
+
+# Dependências e builds do front-end (gerados pelo npm/Vite)
+node_modules/
+dist/
+
+# Ambiente virtual e bytecode do Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Cache dos testes
+.pytest_cache/
+
+# Pacotes de correções/entregas e backups locais
+*.zip
+*.bak*
+
+# Logs
+*.log
+logs/
+
+# Arquivos do sistema operacional
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Editor (descomente se não quiser versionar as configs do VS Code)
+# .vscode/

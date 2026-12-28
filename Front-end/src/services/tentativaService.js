@@ -16,7 +16,11 @@
  *
  * @module tentativaService
  */
-const API_URL = import.meta.env.VITE_API_URL
+import {
+  requisitarApi,
+  lerResultado,
+  lancarErroApi
+} from './apiHelper.js'
 
 /**
  * Inicia uma nova tentativa de estudo de caso.
@@ -40,7 +44,7 @@ export async function iniciarTentativa(cenarioId, token) {
     )
   }
 
-  const resposta = await fetch(`${API_URL}/tentativas`, {
+  const resposta = await requisitarApi(`/tentativas`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -51,12 +55,10 @@ export async function iniciarTentativa(cenarioId, token) {
     })
   })
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível iniciar a tentativa.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível iniciar a tentativa.')
   }
 
   return resultado
@@ -85,8 +87,8 @@ export async function consultarTentativa(tentativaId, token) {
     )
   }
 
-  const resposta = await fetch(
-    `${API_URL}/tentativas/${tentativaId}`,
+  const resposta = await requisitarApi(
+    `/tentativas/${tentativaId}`,
     {
       method: 'GET',
       headers: {
@@ -95,12 +97,10 @@ export async function consultarTentativa(tentativaId, token) {
     }
   )
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível consultar a tentativa.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível consultar a tentativa.')
   }
 
   return resultado
@@ -127,8 +127,8 @@ export async function buscarTentativaPorCenario(cenarioId, token) {
     )
   }
 
-  const resposta = await fetch(
-    `${API_URL}/cenarios/${cenarioId}/tentativa`,
+  const resposta = await requisitarApi(
+    `/cenarios/${cenarioId}/tentativa`,
     {
       method: 'GET',
       headers: {
@@ -137,12 +137,10 @@ export async function buscarTentativaPorCenario(cenarioId, token) {
     }
   )
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível consultar a tentativa.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível consultar a tentativa.')
   }
 
   return resultado
@@ -171,8 +169,8 @@ export async function registrarAcao(tentativaId, acaoId, token) {
     )
   }
 
-  const resposta = await fetch(
-    `${API_URL}/tentativas/${tentativaId}/acoes`,
+  const resposta = await requisitarApi(
+    `/tentativas/${tentativaId}/acoes`,
     {
       method: 'POST',
       headers: {
@@ -185,12 +183,10 @@ export async function registrarAcao(tentativaId, acaoId, token) {
     }
   )
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível registrar a ação.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível registrar a ação.')
   }
 
   return resultado
@@ -218,8 +214,8 @@ export async function solicitarDica(tentativaId, token) {
     )
   }
 
-  const resposta = await fetch(
-    `${API_URL}/tentativas/${tentativaId}/dicas`,
+  const resposta = await requisitarApi(
+    `/tentativas/${tentativaId}/dicas`,
     {
       method: 'POST',
       headers: {
@@ -228,12 +224,10 @@ export async function solicitarDica(tentativaId, token) {
     }
   )
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível solicitar uma dica.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível solicitar uma dica.')
   }
 
   return resultado
@@ -271,8 +265,8 @@ export async function finalizarTentativa(
     )
   }
 
-  const resposta = await fetch(
-    `${API_URL}/tentativas/${tentativaId}/finalizar`,
+  const resposta = await requisitarApi(
+    `/tentativas/${tentativaId}/finalizar`,
     {
       method: 'POST',
       headers: {
@@ -285,12 +279,10 @@ export async function finalizarTentativa(
     }
   )
 
-  const resultado = await resposta.json()
+  const resultado = await lerResultado(resposta)
 
   if (!resposta.ok) {
-    throw new Error(
-      resultado.erro || 'Não foi possível avaliar o diagnóstico.'
-    )
+    lancarErroApi(resposta, resultado, 'Não foi possível avaliar o diagnóstico.')
   }
 
   return resultado
