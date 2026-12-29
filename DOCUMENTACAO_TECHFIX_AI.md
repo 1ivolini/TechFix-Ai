@@ -1,10 +1,10 @@
 # TechFix AI — Documentação completa do projeto
 
-> Levantamento feito em 27/12/2026, a pedido do Gabriel, **antes** de qualquer
-> mudança nova (conexão com IA, imagens dos cenários, cenários novos).
-> Base: leitura da estrutura e dos arquivos do projeto no PC dele
-> (`Documentos/Projeto de inovação/TechFix-Ai`), sem rodar o sistema ao vivo
-> e sem ler o arquivo `.env` (segredos não fazem parte desta documentação).
+> Atualizado em 28/12/2026, depois da integração das correções críticas e
+> importantes, da nova escala de pontuação, do README/`.gitignore` e do push
+> para o GitHub. A versão anterior (27/12/2026) era o levantamento feito
+> **antes** dessas mudanças e não descreve mais o estado atual.
+> Segredos do `.env` não fazem parte desta documentação.
 
 ## 1. O que é o projeto
 
@@ -12,10 +12,16 @@ Plataforma educacional gamificada de **simulação de manutenção de
 computadores**. O aluno resolve estudos de caso de diagnóstico: lê o sintoma,
 executa ações de investigação, pede dicas progressivas (níveis 1–4), escolhe
 um diagnóstico e recebe pontuação/penalidades. Tem histórico de tentativas,
-painel de desempenho e área do professor (cadastro de cenários, ações, dicas
-e diagnósticos pela API; pela interface, hoje só o cadastro básico do cenário).
+painel de desempenho e área do professor completa pela interface (cadastro de
+cenários, investigações, dicas e diagnósticos, com rascunho e ativação).
 
 Perfis: **aluno** e **professor**, com autenticação JWT e controle de acesso.
+
+> As dicas e os diagnósticos são textos pré-escritos cadastrados no banco.
+> Ainda não há IA dentro do produto; a integração de IA (por exemplo,
+> geração de feedback personalizado ao aluno) é uma possibilidade futura,
+> a decidir. O Gabriel usava o ChatGPT para *desenvolver o código*, não como
+> parte do produto.
 
 ## 2. Stack
 
@@ -25,69 +31,83 @@ Perfis: **aluno** e **professor**, com autenticação JWT e controle de acesso.
 | Back-end | Python + Flask + Flask-Cors + Flask-JWT-Extended |
 | Banco de dados | MySQL (banco `techfixai`), via mysql-connector-python |
 | Configuração | Variáveis de ambiente em `.env` (python-dotenv) |
-| Testes | pytest — 52 testes automatizados da API |
+| Testes | pytest — **91 testes** automatizados da API |
 
 ## 3. Estrutura de pastas e arquivos
 
 ```text
 TechFix-Ai/
-├── README.md                  (20 bytes — praticamente vazio)
+├── README.md                  (apresentação, regras e como rodar)
+├── .gitignore                 (.env, node_modules, .venv, zips, backups…)
 ├── README_DEPENDENCIAS.md     (como instalar dependências e rodar testes/back)
+├── DOCUMENTACAO_TECHFIX_AI.md (este arquivo)
+├── atualizar-pontuacao.sql    (manutenção: escala 30/40/50 em banco existente)
+├── limpar-tentativas.sql      (manutenção: zera tentativas/histórico — sem volta)
 ├── setup.ps1                  (PowerShell: cria .venv e instala requirements)
 ├── Back-end/
-│   ├── requirements.txt       (Flask, Flask-Cors, Flask-JWT-Extended,
-│   │                           mysql-connector-python, pytest, python-dotenv)
+│   ├── requirements.txt
 │   └── Banco de dados/
-│       ├── app.py             (~2.762 linhas — TODA a API Flask num arquivo só)
+│       ├── app.py             (~3.470 linhas — TODA a API Flask num arquivo só)
 │       ├── database.py        (conexão MySQL a partir do .env)
-│       ├── TechFixAI.sql      (~1.055 linhas — schema + cenários populados)
-│       └── __pycache__/       (bytecode gerado — não é código-fonte)
+│       └── TechFixAI.sql      (~1.475 linhas — schema + 7 cenários populados)
 ├── Front-end/
 │   ├── package.json           (scripts: dev, build, preview)
-│   ├── package-lock.json      (versões travadas das dependências npm)
-│   ├── vite.config.js         (configuração do Vite)
-│   ├── index.html             (página base da SPA)
-│   ├── jsconfig.json          (configuração do editor/JS)
-│   ├── README.md              (README padrão do template Vue/Vite)
-│   ├── public/
-│   │   ├── favicon.ico
-│   │   └── images/casos/      (2 imagens de casos já existentes:
-│   │       ├── caso-computador-reinicia-sozinho.png
-│   │       └── caso-computador-sem-video.png)
-│   ├── src/
-│   │   ├── main.js            (ponto de entrada do Vue)
-│   │   ├── App.vue            (componente raiz)
-│   │   ├── assets/
-│   │   │   ├── logo.svg       (logo padrão do Vue — ainda não trocado)
-│   │   │   └── styles/        (global.css, home.css, login.css, simulacao.css)
-│   │   ├── components/        (AppHeader, AppFooter, HeroSection,
-│   │   │                       ScenarioSection + icons/ do template Vue)
-│   │   ├── composables/       (useAuth, useCenarios, useTentativas,
-│   │   │                       useDesempenho, useProfessor)
-│   │   ├── services/          (authService, cenarioService, tentativaService,
-│   │   │                       desempenhoService, professorService)
-│   │   ├── router/index.js    (rotas da SPA + guardas de autenticação)
-│   │   └── views/             (HomeView, LoginView, CadastroView,
-│   │                           SimulacaoView, ProfessorView)
-│   └── node_modules/          (dependências instaladas — gerado pelo npm)
+│   ├── public/images/casos/   (ilustração própria de cada um dos 7 cenários)
+│   └── src/
+│       ├── main.js / App.vue
+│       ├── assets/styles/     (global.css, home.css, login.css, simulacao.css)
+│       ├── components/        (AppHeader, AppFooter, HeroSection, ScenarioSection)
+│       ├── composables/       (useAuth, useCenarios, useTentativas,
+│       │                       useDesempenho, useProfessor)
+│       ├── services/          (apiHelper + auth/cenario/tentativa/
+│       │                       desempenho/professorService)
+│       ├── router/index.js    (rotas da SPA + guardas de autenticação)
+│       └── views/             (HomeView, LoginView, CadastroView,
+│                               SimulacaoView, ProfessorView)
 └── tests/
-    ├── conftest.py            (fixture do cliente de testes do Flask)
-    ├── test_api.py            (~1.630 linhas, 52 testes)
-    └── __pycache__/           (bytecode gerado)
+    ├── conftest.py            (fixture do cliente de testes + reset do rate-limit)
+    └── test_api.py            (~3.485 linhas, 91 testes)
 ```
 
-Observações do inventário:
+Repositório: `1ivolini/TechFix-Ai` no GitHub (público), atualizado em
+28/12/2026 com cenários novos, correções, escala de pontuação, README e
+`.gitignore`. A `.venv`, que tinha sido commitada antes, foi removida do
+repositório (`git rm -r --cached .venv`) sem apagar a pasta local; o
+`.gitignore` impede que ela, o `.env`, `node_modules`, zips e backups voltem.
 
-- **Não há `.gitignore` na raiz** (busca feita em 27/12/2026). Isso explica
-  `node_modules/`, `__pycache__/` e o zip do projeto circulando junto.
-  Criar um `.gitignore` é uma melhoria simples e recomendada.
-- O `.env` (segredos: JWT e banco) não aparece nas listagens por ser arquivo
-  oculto e **não foi lido** neste levantamento.
-- Já existem **2 imagens de casos** em `Front-end/public/images/casos/`, mas os
-  nomes ("reinicia sozinho", "sem vídeo") não batem exatamente com os 4
-  cenários atuais do banco — vale conferir onde elas são usadas.
+## 4. Cenários e regras do jogo
 
-## 4. Front-end em detalhe
+São **7 cenários** cadastrados pelo seed, cada um com investigações, dicas
+em 4 níveis, diagnósticos (um correto) e ilustração própria:
+
+| Cenário | Categoria | Dificuldade | Pontuação máxima |
+| --- | --- | --- | ---: |
+| Conecta no Wi-Fi, mas não abre nenhum site | Rede | fácil | 30 |
+| Computador desliga sozinho | Hardware | médio | 40 |
+| Computador lento | Hardware | médio | 40 |
+| Superaquecimento do computador | Hardware | médio | 40 |
+| Computador não liga | Hardware | médio | 40 |
+| A atualização sempre trava em 73% e desfaz tudo | Sistema operacional | médio | 40 |
+| O antivírus desligou sozinho e o navegador abre sites estranhos | Segurança | difícil | 50 |
+
+Regras (escala fácil 30 / médio 40 / difícil 50, escolhida pelo Gabriel e
+aplicada em 28/12/2026, com os pontos redistribuídos preservando o peso de
+cada investigação; ações irrelevantes valem 0):
+
+- Cada dica pedida custa **2 pontos** (penalidade registrada na tentativa).
+- Cada diagnóstico errado custa **5 pontos** e a tentativa continua aberta.
+- Para concluir, é preciso fazer **pelo menos 2 investigações** e acertar o
+  diagnóstico.
+- Pontuação final: soma das investigações menos as penalidades, nunca
+  abaixo de zero.
+
+Em banco já existente, a escala nova entra rodando `atualizar-pontuacao.sql`
+uma vez (rodar o `TechFixAI.sql` de novo não altera pontos já cadastrados,
+porque os seeds são idempotentes). Tentativas antigas ficam pontuadas na
+escala anterior, salvo se forem apagadas com `limpar-tentativas.sql` — o
+Gabriel rodou os dois em 28/12/2026 e o banco começou limpo na escala nova.
+
+## 5. Front-end em detalhe
 
 ### Rotas da SPA (`src/router/index.js`)
 
@@ -99,167 +119,156 @@ Observações do inventário:
 | `/simulacao/:tentativaId/:cenarioId` | SimulacaoView | logado |
 | `/professor` | ProfessorView | logado + professor |
 
-A guarda de navegação (`beforeEach`) usa `useAuth` para barrar quem não está
-logado, aluno tentando entrar na área do professor e usuário logado voltando
-para login/cadastro.
+### Telas e comportamento
 
-### Telas (`src/views/`)
-
-- **HomeView.vue** (~14,7 KB) — página inicial, lista os cenários.
-- **LoginView.vue** (~8,2 KB) — login.
-- **CadastroView.vue** (~22,6 KB) — cadastro, incluindo aceite de
-  termos/privacidade.
-- **SimulacaoView.vue** (~38,6 KB, ~1.560 linhas) — a tela do jogo:
-  investigações, dicas, diagnóstico e resultado. É o maior arquivo do front.
-- **ProfessorView.vue** (~11,2 KB, ~545 linhas) — área do professor: cadastra
-  cenário (título, descrição, categoria, dificuldade) e lista cenários com
-  totais. **Ainda não tem telas para cadastrar ações/dicas/diagnósticos**,
-  embora a API já suporte — um cenário criado pela tela nasce vazio.
+- **HomeView** — lista os cenários ativos com ilustração. Visitante vê
+  convite para entrar (desempenho só carrega logado); clicar num caso
+  deslogado leva ao `/login`, sem becos.
+- **LoginView / CadastroView** — autenticação e cadastro com aceite de
+  termos/privacidade. Sessão validada: token vazio/inválido não é salvo e
+  sessão fantasma é limpa ao abrir.
+- **SimulacaoView** — a tela do jogo: investigações, dicas, diagnóstico e
+  resultado. Confere se a tentativa da URL pertence ao cenário, mostra erro
+  visível com "Tentar novamente" se a restauração falhar, trava contra duplo
+  clique e descarta respostas antigas ao navegar rápido entre casos. O modal
+  de conclusão fecha sem sair da tela e o total de cenários é o real (sem
+  fallback fixo).
+- **ProfessorView** — área do professor funcional: botão "+ Novo cenário",
+  formulários por card para adicionar investigação, dica (nível sequencial
+  automático) e diagnóstico, e botão "Ativar cenário". Cenário novo nasce
+  **rascunho** (invisível para alunos); a ativação só acontece quando ele está
+  completo — no mínimo 2 investigações, 1 dica, 2 diagnósticos e exatamente
+  1 diagnóstico correto — e a tela mostra o que falta quando não está.
 
 ### Organização do código
 
-- `services/` — chamadas HTTP à API, um arquivo por domínio
-  (auth, cenários, tentativas, desempenho, professor).
+- `services/` — chamadas HTTP à API, um arquivo por domínio. O
+  **`apiHelper.js`** centraliza as chamadas: lê `erro`/`msg` da API, trata
+  token expirado (401 com sessão salva limpa a sessão, volta pro `/login` e
+  avisa "Sua sessão expirou") e transforma falha de rede em mensagem
+  amigável. `VITE_API_URL` define o endereço da API (padrão
+  `http://localhost:5000`).
 - `composables/` — estado e lógica reutilizável das telas, um por domínio.
 - `components/` — cabeçalho, rodapé, seção hero e seção de cenários.
-  A pasta `components/icons/` e o `logo.svg` são resquícios do template
-  padrão do Vue.
-- `assets/styles/` — CSS separado por tela (home, login, simulação) + global.
 - Scripts npm: apenas `dev`, `build` e `preview` (sem lint/teste no front).
 
-## 5. Back-end em detalhe
+## 6. Back-end em detalhe
 
-### `app.py` (~2.762 linhas, 17 rotas)
+### `app.py` (~3.470 linhas, 18 rotas)
 
 Toda a API vive neste arquivo: configuração (CORS, JWT), autenticação,
-regras do jogo e as 17 rotas abaixo.
+regras do jogo e as 18 rotas abaixo.
 
 | Método e rota | Função | Quem pode |
 | --- | --- | --- |
 | `GET /` | `inicio` — mensagem de status da API | público |
 | `POST /usuarios` | `cadastrar_usuario` — cadastro com aceite de termos | público |
 | `POST /login` | `login` — devolve token JWT (validade de 2h) | público |
-| `GET /cenarios` | `listar_cenarios` | logado |
-| `POST /cenarios` | `cadastrar_cenario` | professor |
-| `POST /cenarios/<id>/acoes` | `cadastrar_acao` | professor (dono) |
-| `POST /cenarios/<id>/dicas` | `cadastrar_dica` | professor (dono) |
-| `POST /cenarios/<id>/diagnosticos` | `cadastrar_diagnostico` | professor (dono) |
+| `GET /cenarios` | `listar_cenarios` (aluno/visitante: só ativos; professor vê os próprios rascunhos) | público/logado |
+| `POST /cenarios` | `cadastrar_cenario` — nasce rascunho (`ativo=0`) | professor |
+| `POST /cenarios/<id>/acoes` | `cadastrar_acao` | professor (dono ou seed) |
+| `POST /cenarios/<id>/dicas` | `cadastrar_dica` | professor (dono ou seed) |
+| `POST /cenarios/<id>/diagnosticos` | `cadastrar_diagnostico` | professor (dono ou seed) |
+| `PATCH /cenarios/<id>/ativar` | `ativar_cenario` — só ativa completo | professor (dono) |
 | `GET /professor/cenarios` | `listar_cenarios_professor` — com totais | professor |
-| `GET /cenarios/<id>` | `consultar_cenario` | logado |
-| `POST /tentativas` | `iniciar_tentativa` | logado |
+| `GET /cenarios/<id>` | `consultar_cenario` (rascunho só pro dono; demais: 404) | público/logado |
+| `POST /tentativas` | `iniciar_tentativa` (cenário inativo: 404) | logado |
 | `GET /cenarios/<id>/tentativa` | `consultar_ultima_tentativa_cenario` | logado (dono) |
 | `POST /tentativas/<id>/acoes` | `registrar_acao` — investigação | logado (dono) |
-| `POST /tentativas/<id>/dicas` | `solicitar_dica` — dica progressiva | logado (dono) |
-| `POST /tentativas/<id>/finalizar` | `finalizar_tentativa` — diagnóstico + pontos | logado (dono) |
+| `POST /tentativas/<id>/dicas` | `solicitar_dica` — dica progressiva, −2 pontos | logado (dono) |
+| `POST /tentativas/<id>/finalizar` | `finalizar_tentativa` — diagnóstico + pontos (mín. 2 investigações; erro −5) | logado (dono) |
 | `GET /tentativas/<id>` | `consultar_tentativa` | logado (dono) |
 | `GET /desempenho` | `consultar_desempenho_usuario` | logado |
 
-Segurança já implementada:
+Segurança e regras implementadas:
 
-- Senha com hash (Werkzeug `generate_password_hash`/`check_password_hash`).
-- JWT com segredo obrigatório vindo do `.env` (`JWT_SECRET_KEY`); o app
-  recusa subir sem ele. Token expira em 2 horas.
-- Decorator `professor_required` confere o tipo do usuário no token.
+- Senha com hash (Werkzeug). JWT com segredo obrigatório vindo do `.env`
+  (`JWT_SECRET_KEY`); o app recusa subir sem ele. Token expira em 2 horas.
+- Login protegido: rate-limit em memória por IP+usuário (10 falhas em
+  5 minutos → 429; sucesso limpa), hash fictício verificado quando o usuário
+  não existe (anti-timing/enumeração) e e-mail único case-insensitive
+  (duplicado → 409, com UNIQUE no banco).
+- `professor_required` confere existência e tipo atual do usuário **no
+  banco**, não só no token: usuário excluído → 401, rebaixado → 403.
 - CORS restrito às origens do front (`FRONTEND_ORIGINS`, padrão
-  localhost:5173).
-- Debug do Flask desligado por padrão (só liga via variável de ambiente).
-- Verificações de posse: aluno não acessa nem finaliza tentativa de outro;
-  professor não edita cenário de outro professor (coberto por testes).
+  localhost:5173). Debug do Flask desligado por padrão.
+- Posse verificada: aluno não acessa nem finaliza tentativa de outro;
+  professor não edita cenário de outro professor. Cenário do seed
+  (`criado_por NULL`) pode ser editado por um professor, que o **adota** na
+  primeira edição; depois da adoção, rodar o SQL de novo recria a cópia
+  original do seed ao lado.
+- Concorrência: `SELECT ... FOR UPDATE` na tentativa ao registrar ação,
+  pedir dica e finalizar; dica duplicada vira 409, não 500.
+- Validações alinhadas ao schema: pontos de ação 0–100, nível de dica 1–10,
+  tetos de texto (título 150, categoria 100, descrições curtas 255, textos
+  longos 1000–2000), com CHECKs de pontos/nível no SQL.
 
-Detalhe: existe um helper `gerar_headers` dentro do `app.py` de produção
-(usado pelos testes) — candidato a sair na refatoração.
-
-### `database.py` (57 linhas)
+### `database.py`
 
 Função `get_connection()`: lê `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
 e `DB_PORT` do `.env` (padrões: localhost / root / senha vazia / `techfixai`
 / 3306) e devolve a conexão MySQL ou `None` em caso de erro.
 
-### `TechFixAI.sql` (~1.055 linhas)
+### `TechFixAI.sql` (~1.475 linhas)
 
 Script MySQL 8+/MariaDB, InnoDB, **não destrutivo** (`CREATE TABLE IF NOT
-EXISTS`), com migrações protegidas e inserções idempotentes dos cenários
-(chaveadas pelo título — rodar de novo não duplica).
+EXISTS`), com migrações protegidas (coluna `penalidade` em `dica_tentativa`,
+UNIQUE de e-mail, CHECKs) e inserções idempotentes dos 7 cenários, chaveadas
+por título + `criado_por IS NULL` (rodar de novo não duplica nem mistura
+conteúdo do seed em cenário de professor com título igual). A consulta final
+do script lista e-mails duplicados — deve vir vazia.
 
-Tabelas (10):
+Tabelas (10): `usuario`, `registro_aceite_documento`, `cenario`, `acao`,
+`dica`, `diagnostico`, `tentativa`, `acao_tentativa`, `dica_tentativa`,
+`resposta_diagnostico`.
 
-| Tabela | Papel |
-| --- | --- |
-| `usuario` | contas (aluno/professor), senha com hash |
-| `registro_aceite_documento` | histórico de aceite de termos/privacidade |
-| `cenario` | estudos de caso (título, descrição, categoria, dificuldade) |
-| `acao` | investigações possíveis de cada cenário |
-| `dica` | dicas progressivas (níveis 1–4) |
-| `diagnostico` | diagnósticos possíveis (um correto por cenário) |
-| `tentativa` | partida do aluno num cenário |
-| `acao_tentativa` | investigações feitas na tentativa |
-| `dica_tentativa` | dicas pedidas na tentativa |
-| `resposta_diagnostico` | diagnóstico escolhido e resultado |
-
-Cenários populados hoje (4, todos **hardware / dificuldade média**, cada um
-com 4 investigações, dicas 1–4 e diagnósticos):
-
-1. Computador desliga sozinho
-2. Computador lento
-3. Superaquecimento do computador
-4. Computador não liga
-
-## 6. Testes (`tests/`)
+## 7. Testes (`tests/`)
 
 - `conftest.py` — coloca a pasta do back-end no `sys.path`, define uma chave
-  JWT exclusiva de testes e expõe o `test_client` do Flask como fixture.
-- `test_api.py` — **52 testes** cobrindo: sucesso e erro de cada rota, falta
-  de conexão com o banco, falta de token, aluno tentando ação de professor,
-  acesso a tentativa/cenário de outro usuário, dados inválidos, dica fora de
-  sequência, dois diagnósticos corretos no mesmo cenário, desempenho e
-  listagem do professor. Os testes mockam a conexão com
-  `patch("app.get_connection", ...)` em dezenas de pontos — é o principal
-  cuidado na futura refatoração do `app.py`.
+  JWT exclusiva de testes, expõe o `test_client` do Flask e zera o rate-limit
+  de login entre testes. (Atenção: ele aponta para `Back-end/Banco de dados`
+  do projeto real; uma versão de cópias de revisão já foi entregue por engano
+  uma vez e corrigida em 28/12/2026.)
+- `test_api.py` — **91 testes** cobrindo sucesso e erro de cada rota,
+  cadastro/login (hash, termos, duplicado, senha errada, rate-limit),
+  rascunho/ativação do professor, penalidades e mínimo de investigações,
+  posse de tentativas/cenários, validações e desempenho. Os testes mockam a
+  conexão com `patch("app.get_connection", ...)` — não precisam do MySQL, e
+  esse mock é o principal cuidado na futura refatoração do `app.py`.
 
-## 7. Como rodar (resumo do `README_DEPENDENCIAS.md` + `setup.ps1`)
+## 8. Como rodar
+
+Resumo; o passo a passo completo está no `README.md` e no
+`README_DEPENDENCIAS.md`.
 
 1. Pré-requisitos: Python 3 no PATH, Node (versão do `package.json`) e
-   MySQL Server com o banco `techfixai` criado a partir do `TechFixAI.sql`.
-2. Na raiz do projeto, no PowerShell: `.\setup.ps1` (cria `.venv` e instala
-   o `Back-end/requirements.txt`) e depois `.\.venv\Scripts\Activate.ps1`.
+   MySQL Server. Crie o banco `techfixai` e rode o `TechFixAI.sql`.
+2. Na raiz do projeto, no PowerShell: `.\setup.ps1` e depois
+   `.\.venv\Scripts\Activate.ps1`.
 3. Criar o `.env` na pasta `Back-end/Banco de dados/` com `JWT_SECRET_KEY`
-   e as variáveis `DB_*` (o setup não cria esse arquivo).
+   e as variáveis `DB_*` (o setup não cria esse arquivo; nunca versione o
+   `.env`).
 4. Back-end: `cd "Back-end\Banco de dados"` e `python app.py`
    (padrão: 127.0.0.1:5000).
 5. Front-end: `cd Front-end`, `npm install` (primeira vez) e `npm run dev`
    (padrão: localhost:5173).
-6. Testes: `python -m pytest -v` na raiz, com a `.venv` ativa.
+6. Testes: `python -m pytest -v` na raiz, com a `.venv` ativa — esperado:
+   **91 passed**.
 
-## 8. Estado atual e lacunas conhecidas
+## 9. Estado atual e próximos passos possíveis
 
-1. **O nome promete IA, mas ainda não há IA**: dicas e diagnósticos são
-   textos pré-escritos no banco. O Gabriel vinha usando o ChatGPT para
-   *desenvolver o código*; a integração de IA no produto (ex.: geração de
-   feedback personalizado pro aluno) é um passo futuro, a decidir.
-2. **Professor não cria cenário jogável pela interface** (faltam telas de
-   ações/dicas/diagnósticos; a API já tem os endpoints).
-3. **Conteúdo curto**: 4 cenários, todos hardware/médio. Já existem 3
-   cenários novos escritos (rede/fácil, sistema operacional,
-   segurança/difícil) aguardando cadastro — preparados em 27/12/2026,
-   ainda fora do banco.
-4. **Imagens dos cenários**: só 2 imagens de casos existem no front e os
-   nomes não batem com os cenários atuais. Uma ilustração de amostra no
-   estilo novo (cenário de rede) foi gerada em 27/12/2026 e aguarda
-   aprovação de estilo para gerar o conjunto completo.
-5. **Organização**: `app.py` com ~2.762 linhas e `SimulacaoView.vue` com
-   ~1.560 linhas. O plano de refatoração do `app.py` já está montado
-   (`PLANO_REFATORACAO_APP_PY.md`) e a execução foi adiada pelo Gabriel.
-6. **Vitrine**: `README.md` da raiz tem 20 bytes; falta apresentar problema,
-   solução, prints e como rodar tudo junto. Também falta `.gitignore`.
+Fechado em 27–28/12/2026: 7 cenários com imagens próprias, área do professor
+funcional com rascunho/ativação, regras anti-trapaça, token expirado tratado,
+login protegido, escala de pontuação 30/40/50 com banco limpo, README,
+`.gitignore` e push no GitHub — tudo testado pelo Gabriel no PC dele.
 
-## 9. Próximos passos combinados (27/12/2026)
+Em aberto, para quando o Gabriel quiser:
 
-- [ ] Gabriel aprova o estilo da ilustração de amostra → gerar imagens de
-      todos os cenários (4 atuais + 3 novos) e ligar no front/banco.
-- [ ] Cadastrar os 3 cenários novos (rede, sistema operacional, segurança).
-- [ ] Decidir o primeiro papel da IA no produto (feedback ao aluno é o
-      candidato principal) e o provedor/chave de API — chave sempre no
-      `.env` do back-end, com modo reserva sem IA.
-- [ ] Telas do professor para ações/dicas/diagnósticos.
-- [ ] `.gitignore` + README de verdade.
-- [ ] Refatoração do `app.py` quando o Gabriel quiser (plano pronto).
+- **IA no produto**: decidir o primeiro papel (feedback personalizado ao
+  aluno é o candidato principal) e o provedor/chave de API — chave sempre no
+  `.env` do back-end, com modo reserva sem IA. Enquanto isso, o discurso
+  honesto é "simulador gamificado", sem prometer IA que não existe.
+- **Refatoração do `app.py`**: plano pronto (`PLANO_REFATORACAO_APP_PY.md`),
+  execução adiada pelo Gabriel — só retomar quando ele pedir.
+- **Conteúdo**: mais cenários/categorias e, se fizer sentido, prints do
+  sistema no README.
